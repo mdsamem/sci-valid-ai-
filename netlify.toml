@@ -1,0 +1,24 @@
+# SCI·VALID AI en Netlify. Guía completa: docs/DEPLOY-NETLIFY.md
+
+[build]
+  # 1) aplica migraciones (usa DIRECT_URL) si ya existen, 2) empaqueta la función de fondo, 3) next build.
+  # La primera migración la genera .github/workflows/initial-migration.yml.
+  command = "if ls prisma/migrations/*/migration.sql >/dev/null 2>&1; then npx prisma migrate deploy; else echo 'Sin migraciones todavía: se omite migrate deploy'; fi && npm run build:functions && npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["@prisma/client", "pdfjs-dist"]
+  # Motor de consultas de Prisma para Lambda (binaryTargets en prisma/schema.prisma)
+  # y fuentes estándar de pdf.js para la extracción de texto.
+  included_files = [
+    "node_modules/.prisma/client/**",
+    "node_modules/pdfjs-dist/legacy/build/**",
+    "node_modules/pdfjs-dist/standard_fonts/**",
+  ]
+
+# Next.js se detecta solo: Netlify instala su adaptador (OpenNext) en el build.

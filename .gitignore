@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+.env
+.env*.local
+.storage/
+coverage/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+calibration/papers/
+calibration/cases.csv
+calibration/results.csv
+calibration/report.md
+
+# Netlify
+.netlify/
+netlify/functions/

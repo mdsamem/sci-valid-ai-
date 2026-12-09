@@ -1,0 +1,4 @@
+file,expert_level,expert_score,notes
+papers/ejemplo-1.pdf,HIGH,85,"ECA multicéntrico bien reportado"
+papers/ejemplo-2.pdf,MODERATE,,"Cohorte retrospectiva; cutoff de IHQ post hoc"
+papers/ejemplo-3.pdf,LOW,45,"Serie de casos sin grupo control"

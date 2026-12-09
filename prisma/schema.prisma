@@ -1,0 +1,490 @@
+// SCI·VALID AI — PostgreSQL schema (Prisma)
+// Principios:
+//  1. Cada dato evaluativo lleva su procedencia (DataProvenance) y el análisis su modo (REAL | DEMO).
+//  2. Las puntuaciones son nulas cuando no son evaluables: nunca se rellenan con valores inventados.
+//  3. Todo dato de usuario cuelga de userId para aislar inquilinos.
+//  4. Las especialidades son filas, no código: añadir una no requiere migración.
+
+generator client {
+  provider = "prisma-client-js"
+  // "native" para tu máquina; rhel-openssl-3.0.x para las funciones de Netlify (AWS Lambda, Amazon Linux 2023).
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Conexión con pooler (Neon/Supabase): la usan las funciones serverless.
+  url       = env("DATABASE_URL")
+  // Conexión directa sin pooler: solo para migraciones (prisma migrate).
+  // En local puede ser la misma URL que DATABASE_URL.
+  directUrl = env("DIRECT_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AnalysisMode {
+  REAL // generado por un modelo/servicio conectado
+  DEMO // datos de prueba; la UI SIEMPRE lo muestra con distintivo
+}
+
+enum AnalysisStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum StepKey {
+  READING_PAPER
+  IDENTIFYING_DESIGN
+  EXTRACTING_METHODOLOGY
+  EVALUATING_STATISTICS
+  DETECTING_BIAS
+  EVALUATING_CONCLUSIONS
+  ASSESSING_RELEVANCE
+  GENERATING_REPORT
+}
+
+enum StepStatus {
+  PENDING
+  RUNNING
+  DONE
+  SKIPPED // p. ej. no hay modelo conectado
+  FAILED
+}
+
+// De dónde sale cada dato. Mostrado en la UI junto al valor.
+enum DataProvenance {
+  PDF_TEXT // extraído literalmente del PDF
+  HEURISTIC // reglas deterministas (regex, palabras clave)
+  LLM // salida de modelo de lenguaje
+  EXTERNAL_API // PubMed, Crossref, etc.
+  USER_INPUT // editado/confirmado por el usuario
+  DEMO_FIXTURE // datos de prueba
+}
+
+enum StudyDesign {
+  RANDOMIZED_CONTROLLED_TRIAL
+  NON_RANDOMIZED_TRIAL
+  PROSPECTIVE_COHORT
+  RETROSPECTIVE_COHORT
+  CASE_CONTROL
+  CROSS_SECTIONAL
+  DIAGNOSTIC_ACCURACY
+  PROGNOSTIC_MODEL
+  CASE_SERIES
+  CASE_REPORT
+  SYSTEMATIC_REVIEW
+  META_ANALYSIS
+  NARRATIVE_REVIEW
+  GUIDELINE
+  LABORATORY_VALIDATION // validación analítica (p. ej. IHQ, ensayo molecular)
+  BASIC_SCIENCE
+  OTHER
+  UNKNOWN
+}
+
+enum FindingType {
+  STRENGTH
+  LIMITATION
+  CRITICAL_CONCERN
+}
+
+enum Severity {
+  LOW
+  MODERATE
+  HIGH
+  CRITICAL
+}
+
+enum TrafficLight {
+  GREEN
+  AMBER
+  RED
+  NOT_ASSESSABLE
+}
+
+enum ClaimAssessment {
+  SUPPORTED
+  PARTIALLY_SUPPORTED
+  NOT_SUPPORTED
+  NOT_ASSESSABLE
+}
+
+enum ConfidenceLevel {
+  HIGH
+  MODERATE
+  LOW
+  VERY_LOW
+}
+
+enum ReferenceSource {
+  PUBMED
+  EUROPE_PMC
+  CROSSREF
+  CLINICALTRIALS_GOV
+  GUIDELINE
+  PAPER_BIBLIOGRAPHY // citado dentro del propio artículo
+  OTHER
+}
+
+enum ExportFormat {
+  PDF
+  DOCX
+}
+
+enum ExportStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+// ─────────────────────────── Auth ───────────────────────────
+// Sesiones propias en base de datos (ver docs/PHASE-4.md). La cookie lleva
+// un token aleatorio; aquí solo se guarda su SHA-256.
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique // normalizado a minúsculas
+  emailVerified DateTime?
+  passwordHash  String? // null si entra solo con proveedor OAuth
+  image         String?
+  role          UserRole  @default(USER)
+  institution   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  papers   Paper[]
+  analyses Analysis[]
+
+  @@map("users")
+}
+
+/// Cuentas OAuth (Google, ORCID…) para una fase futura.
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ─────────────────────────── Catálogo ───────────────────────────
+
+model Specialty {
+  id        String   @id @default(cuid())
+  slug      String   @unique // "pathology", "cardiology"...
+  name      String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  papers Paper[]
+
+  @@map("specialties")
+}
+
+// ─────────────────────────── Núcleo ───────────────────────────
+
+model Paper {
+  id          String       @id @default(cuid())
+  userId      String
+  title       String?
+  authors     String[] // orden preservado
+  journal     String?
+  year        Int?
+  doi         String?
+  pmid        String?
+  abstract    String?      @db.Text
+  studyType   StudyDesign  @default(UNKNOWN)
+  specialtyId String?
+  /// Procedencia de los metadatos (PDF_TEXT, EXTERNAL_API, USER_INPUT…)
+  metadataProvenance DataProvenance @default(PDF_TEXT)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty Specialty? @relation(fields: [specialtyId], references: [id])
+  file      PaperFile?
+  analyses  Analysis[]
+
+  @@index([userId, createdAt])
+  @@index([userId, doi])
+  @@map("papers")
+}
+
+model PaperFile {
+  id            String   @id @default(cuid())
+  paperId       String   @unique
+  storageKey    String // clave en el bucket; nunca URL pública
+  originalName  String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String // deduplicación + integridad
+  pageCount     Int?
+  extractedText String?  @db.Text
+  createdAt     DateTime @default(now())
+
+  paper Paper @relation(fields: [paperId], references: [id], onDelete: Cascade)
+
+  @@index([sha256])
+  @@map("paper_files")
+}
+
+model Analysis {
+  id      String         @id @default(cuid())
+  paperId String
+  userId  String // desnormalizado para autorización rápida
+  mode    AnalysisMode
+  status  AnalysisStatus @default(QUEUED)
+  /// true = registro de ejemplo (seed); su contenido es DEMO_FIXTURE y la UI lo rotula "Demo data".
+  isSample Boolean       @default(false)
+
+  // Puntuaciones 0–100. NULL = no evaluable. biasScore: mayor = menor riesgo.
+  overallScore            Int?
+  methodologyScore        Int?
+  statisticsScore         Int?
+  biasScore               Int?
+  internalValidityScore   Int?
+  externalValidityScore   Int?
+  originalityScore        Int?
+  clinicalRelevanceScore  Int?
+  globalRelevanceScore    Int?
+
+  evidenceLevel   String? // etiqueta derivada por ScoringService
+  trustLevel      ConfidenceLevel?
+  finalAssessment String?  @db.Text
+  /// Resumen "Can I trust this paper?" {mainStrength, mainLimitation, mainBiasRisk, conclusionsJustified}
+  trustSummary    Json?
+  /// Resumen de la extracción del PDF (src/types/extraction.ts → ExtractionSummary)
+  extractionSummary    Json?
+  /// Clasificación del diseño con sus frases de evidencia (→ DesignClassification)
+  designClassification Json?
+
+  // Trazabilidad
+  modelProvider   String? // "anthropic", "openai", "mock"
+  modelName       String?
+  pipelineVersion String // semver del pipeline; permite re-evaluar
+  scoringVersion  String
+  errorMessage    String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime @default(now())
+  /// Reserva del ejecutor en curso (evita ejecuciones simultáneas del pipeline).
+  leaseUntil      DateTime?
+
+  paper           Paper               @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steps           AnalysisStep[]
+  findings        Finding[]
+  claims          Claim[]
+  statisticalItems StatisticalItem[]
+  biasItems       BiasAssessment[]
+  relevance       RelevanceAssessment?
+  specialtyReview SpecialtyReview?
+  references      Reference[]
+  exports         ReportExport[]
+
+  @@index([userId, createdAt])
+  @@index([userId, overallScore])
+  @@index([userId, status])
+  @@index([paperId])
+  @@map("analyses")
+}
+
+model AnalysisStep {
+  id          String     @id @default(cuid())
+  analysisId  String
+  key         StepKey
+  order       Int
+  status      StepStatus @default(PENDING)
+  message     String? // p. ej. "Skipped: no LLM provider configured"
+  startedAt   DateTime?
+  finishedAt  DateTime?
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, key])
+  @@map("analysis_steps")
+}
+
+model Finding {
+  id           String         @id @default(cuid())
+  analysisId   String
+  type         FindingType
+  severity     Severity
+  category     String? // "methodology", "statistics", "pathology"...
+  title        String
+  description  String         @db.Text
+  evidenceQuote String?       @db.Text // fragmento literal del PDF que lo respalda
+  pageNumber   Int?
+  provenance   DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, type])
+  @@map("findings")
+}
+
+model Claim {
+  id            String          @id @default(cuid())
+  analysisId    String
+  order         Int
+  claimText     String          @db.Text // lo que afirman los autores
+  evidenceText  String?         @db.Text // dato que lo sustenta (o su ausencia)
+  assessment    ClaimAssessment
+  rationale     String?         @db.Text
+  pageNumber    Int?
+  provenance    DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("claims")
+}
+
+model StatisticalItem {
+  id          String         @id @default(cuid())
+  analysisId  String
+  key         String // "sample_size", "p_values", "overfitting"... (ver src/types/analysis.ts)
+  reported    String?        @db.Text // qué reporta el artículo
+  assessment  TrafficLight
+  explanation String         @db.Text
+  provenance  DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, key])
+  @@map("statistical_items")
+}
+
+model BiasAssessment {
+  id          String         @id @default(cuid())
+  analysisId  String
+  domain      String // "selection", "measurement", "confounding"... o dominio específico
+  label       String // nombre visible ("Selection bias", "Pre-analytical variability")
+  isStudySpecific Boolean    @default(false)
+  judgement   TrafficLight
+  explanation String         @db.Text
+  provenance  DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@unique([analysisId, domain])
+  @@map("bias_assessments")
+}
+
+model RelevanceAssessment {
+  id                       String         @id @default(cuid())
+  analysisId               String         @unique
+  globalImpactScore        Int?
+  novelty                  Int?
+  clinicalRelevance        Int?
+  internationalRelevance   Int?
+  practiceChangingPotential Int?
+  consistencyWithEvidence  Int?
+  narrative                String?        @db.Text
+  provenance               DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("relevance_assessments")
+}
+
+/// Revisión específica de especialidad. El contenido se valida con el
+/// esquema Zod de la especialidad (src/specialties/<slug>/schema.ts),
+/// así una nueva especialidad no requiere migración.
+model SpecialtyReview {
+  id             String         @id @default(cuid())
+  analysisId     String         @unique
+  specialtySlug  String
+  schemaVersion  String
+  data           Json
+  provenance     DataProvenance
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("specialty_reviews")
+}
+
+model Reference {
+  id          String          @id @default(cuid())
+  analysisId  String
+  citation    String          @db.Text
+  source      ReferenceSource
+  doi         String?
+  pmid        String?
+  url         String?
+  /// Relación con el artículo: SUPPORTS | CONTRADICTS | RELATED | REGISTRATION
+  usage       String?
+  note        String?         @db.Text
+  retrievedAt DateTime        @default(now())
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+  @@map("references") // palabra reservada en SQL: Prisma la entrecomilla; en SQL crudo usar "references"
+}
+
+model ReportExport {
+  id          String       @id @default(cuid())
+  analysisId  String
+  format      ExportFormat
+  status      ExportStatus @default(PENDING)
+  storageKey  String?
+  createdAt   DateTime     @default(now())
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("report_exports")
+}
+
+/// Cache de respuestas de APIs científicas (PubMed, Crossref…) para
+/// respetar sus límites de uso y poder citar exactamente lo recuperado.
+model LiteratureCache {
+  id        String          @id @default(cuid())
+  source    ReferenceSource
+  queryKey  String // hash de la consulta normalizada
+  payload   Json
+  fetchedAt DateTime        @default(now())
+  expiresAt DateTime
+
+  @@unique([source, queryKey])
+  @@map("literature_cache")
+}
+
+// Contadores de rate limit compartidos entre instancias serverless.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limit_buckets")
+}

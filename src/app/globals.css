@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* Tokens de diseño SCI·VALID AI — médico, científico, sobrio.
+   Las fuentes las inyecta next/font en src/app/layout.tsx como variables. */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-plex), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+@theme {
+  /* Identidad: azul médico */
+  --color-brand-50: #eef4fb;
+  --color-brand-100: #d6e4f5;
+  --color-brand-200: #adc8ea;
+  --color-brand-500: #2563a8;
+  --color-brand-600: #1d4f8a;
+  --color-brand-700: #173f6e;
+  --color-brand-900: #0b2340;
+
+  /* Superficies y neutros */
+  --color-canvas: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-line: #e3e8ef;
+  --color-ink: #0f1b2d;
+  --color-ink-muted: #5b6b80;
+
+  /* Semáforo (uso semántico exclusivo, siempre con icono + texto) */
+  --color-ok: #1a7a50;
+  --color-ok-soft: #e5f4ec;
+  --color-warn: #8f5507;
+  --color-warn-soft: #fdf3e2;
+  --color-risk: #c0392b;
+  --color-risk-soft: #fbe9e7;
+  --color-na: #5f6b7d;
+  --color-na-soft: #eef1f5;
+
+  /* Modo DEMO: violeta, nunca se confunde con el semáforo */
+  --color-demo: #6d4ac4;
+  --color-demo-soft: #f1ecfc;
+
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgb(15 27 45 / 0.04), 0 1px 1px rgb(15 27 45 / 0.03);
+}
+
+html { background: var(--color-canvas); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
