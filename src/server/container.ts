@@ -13,6 +13,7 @@ import { runAnalysis } from "@/server/pipeline/runAnalysis";
 import { createPrismaRepositories } from "@/server/repositories/prisma";
 import { createLocalStorage } from "@/server/storage/local";
 import { createS3Storage } from "@/server/storage/s3";
+import { createBlobsStorage } from "@/server/storage/blobs";
 import type { StorageProvider } from "@/server/storage/types";
 
 // Composición de dependencias de producción. Un único lugar para cambiar
@@ -28,7 +29,9 @@ export function getDeps(): AppDeps {
   const env = getEnv();
   const repos = createPrismaRepositories(prisma);
   const storage: StorageProvider =
-    env.STORAGE_DRIVER === "s3"
+    env.STORAGE_DRIVER === "blobs"
+      ? createBlobsStorage()
+      : env.STORAGE_DRIVER === "s3"
       ? createS3Storage({
           endpoint: env.S3_ENDPOINT,
           region: env.S3_REGION,
@@ -52,9 +55,18 @@ export function getDeps(): AppDeps {
   const runPipeline = (id: string) => runAnalysis(id, { analyses: repos.analyses, storage, extractText: extractPdfText, llmConnected, llm, literature, log });
   const rateStore: RateLimitStore = env.RATE_LIMIT_STORE === "db" ? repos.rateLimits : createMemoryRateLimitStore();
   const limiter = (name: string, limit: number, windowMs: number) => createStoreRateLimiter(rateStore, name, limit, windowMs);
+  let secretPromise: Promise<string> | undefined;
+  const jobSecret = () =>
+    env.JOB_SECRET
+      ? Promise.resolve(env.JOB_SECRET)
+      : (secretPromise ??= (storage.secret ? storage.secret("job-hmac") : Promise.reject(new Error("JOB_SECRET is not configured"))).catch((e) => {
+          secretPromise = undefined; // reintentar en la siguiente petición
+          throw e;
+        }));
   deps = {
     env,
     runPipeline,
+    jobSecret,
     repos,
     storage,
     llmConnected,
@@ -64,7 +76,7 @@ export function getDeps(): AppDeps {
     log,
     jobs:
       env.JOB_RUNNER === "netlify"
-        ? createNetlifyJobRunner({ functionUrl: jobFunctionUrl(env), secret: env.JOB_SECRET!, log })
+        ? createNetlifyJobRunner({ functionUrl: jobFunctionUrl(env), secret: jobSecret, log })
         : createInlineJobRunner(runPipeline, log),
     limiters: {
       login: limiter("login", 5, 15 * MIN),

@@ -6,7 +6,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { FileText, FileUp, Lock, X } from "lucide-react";
 import { Button, ProgressBar } from "@/components/ui";
 import { Alert } from "@/components/ui/form";
-import { ApiError, uploadPaper, uploadPaperDirect, type UploadMode } from "@/lib/api/client";
+import { ApiError, uploadPaper, uploadPaperChunked, uploadPaperDirect, type UploadMode } from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 import { checkPdfMeta, checkPdfSignature, formatBytes } from "@/lib/validation/upload";
 
@@ -38,7 +38,7 @@ export function PdfDropzone({ maxSizeMb, uploadMode = "multipart" }: { maxSizeMb
     abort.current = new AbortController();
     setState({ kind: "uploading", file, pct: 0 });
     try {
-      const send = uploadMode === "direct" ? uploadPaperDirect : uploadPaper;
+      const send = uploadMode === "direct" ? uploadPaperDirect : uploadMode === "chunked" ? uploadPaperChunked : uploadPaper;
       const res = await send(file, (pct) => setState({ kind: "uploading", file, pct }), abort.current.signal);
       router.push(`/analyses/${res.analysisId}/processing`);
     } catch (e) {

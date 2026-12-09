@@ -13,7 +13,7 @@ import { verifyJobToken } from "./token";
 export const JOB_LEASE_MS = 16 * 60 * 1000;
 
 export interface BackgroundDeps {
-  secret: string;
+  secret: string | (() => Promise<string>);
   claim(id: string, until: Date, now: Date): Promise<boolean>;
   release(id: string): Promise<void>;
   run(id: string): Promise<void>;
@@ -31,7 +31,8 @@ export function createBackgroundHandler(getDeps: () => BackgroundDeps) {
     const body = (await req.json().catch(() => null)) as { analysisId?: unknown } | null;
     const id = typeof body?.analysisId === "string" ? body.analysisId : "";
     if (!ID.test(id)) return new Response(null, { status: 400 });
-    if (!verifyJobToken(d.secret, id, req.headers.get("x-sci-job"), Math.floor(now().getTime() / 1000))) {
+    const secret = typeof d.secret === "string" ? d.secret : await d.secret();
+    if (!verifyJobToken(secret, id, req.headers.get("x-sci-job"), Math.floor(now().getTime() / 1000))) {
       d.log?.(`rejected job invocation for ${id}: bad token`);
       return new Response(null, { status: 401 });
     }

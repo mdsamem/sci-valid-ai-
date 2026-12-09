@@ -13,6 +13,8 @@ export interface AppDeps {
   jobs: JobRunner;
   /** Ejecuta el pipeline completo (lo usa la función de fondo de Netlify). */
   runPipeline?: (analysisId: string) => Promise<void>;
+  /** Secreto de la función de fondo (JOB_SECRET o generado en Netlify Blobs). */
+  jobSecret?: () => Promise<string>;
   env: ServerEnv;
   limiters: { login: RateLimiter; register: RateLimiter; upload: RateLimiter; lookup: RateLimiter };
   inspectPdf: (bytes: Uint8Array, opts: { maxPages: number }) => Promise<PdfInspection>;

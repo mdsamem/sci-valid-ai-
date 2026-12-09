@@ -31,7 +31,8 @@ export function createInlineJobRunner(run: (analysisId: string) => Promise<void>
 
 export function createNetlifyJobRunner(cfg: {
   functionUrl: string;
-  secret: string;
+  /** Secreto fijo o función que lo obtiene (p. ej. de Netlify Blobs). */
+  secret: string | (() => Promise<string>);
   fetch?: typeof fetch;
   now?: () => number;
   log?: (msg: string, err?: unknown) => void;
@@ -41,11 +42,12 @@ export function createNetlifyJobRunner(cfg: {
   return {
     async enqueue(analysisId) {
       const ts = Math.floor(now() / 1000);
+      const secret = typeof cfg.secret === "string" ? cfg.secret : await cfg.secret();
       // Una background function responde 202 en cuanto acepta la invocación,
       // así que esperar a esta llamada no retrasa la respuesta al usuario.
       const res = await doFetch(cfg.functionUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-sci-job": `${ts}.${signJobToken(cfg.secret, analysisId, ts)}` },
+        headers: { "Content-Type": "application/json", "x-sci-job": `${ts}.${signJobToken(secret, analysisId, ts)}` },
         body: JSON.stringify({ analysisId }),
       });
       if (res.status !== 202 && !res.ok) {

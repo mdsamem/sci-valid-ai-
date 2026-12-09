@@ -11,9 +11,9 @@ import { createBackgroundHandler } from "@/server/jobs/background";
 
 export default createBackgroundHandler(() => {
   const d = getDeps();
-  if (!d.env.JOB_SECRET || !d.runPipeline) throw new Error("JOB_SECRET is not configured");
+  if (!d.runPipeline || !d.jobSecret) throw new Error("Background jobs are not configured");
   return {
-    secret: d.env.JOB_SECRET,
+    secret: d.jobSecret,
     claim: (id, until, now) => d.repos.analyses.systemClaim(id, until, now),
     release: (id) => d.repos.analyses.systemRelease(id),
     run: d.runPipeline,

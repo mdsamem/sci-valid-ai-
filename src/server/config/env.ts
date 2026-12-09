@@ -9,7 +9,7 @@ const schema = z.object({
   DATABASE_URL: z.string().url().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
 
-  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  STORAGE_DRIVER: z.enum(["local", "s3", "blobs"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default("./.storage"),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default("auto"),
@@ -20,7 +20,8 @@ const schema = z.object({
   // Subida: "multipart" pasa el PDF por el servidor (servidor Node propio).
   // "direct" sube del navegador al bucket con URL firmada (Netlify: las
   // funciones aceptan cuerpos de ~6 MB como máximo). Requiere STORAGE_DRIVER=s3.
-  UPLOAD_MODE: z.enum(["multipart", "direct"]).default("multipart"),
+  // "chunked" sube por partes de 3 MB a través del servidor (Netlify Blobs).
+  UPLOAD_MODE: z.enum(["multipart", "direct", "chunked"]).default("multipart"),
 
   // Ejecución del pipeline: "inline" (mismo proceso) o "netlify" (Background Function).
   JOB_RUNNER: z.enum(["inline", "netlify"]).default("inline"),
@@ -51,9 +52,40 @@ export type ServerEnv = z.infer<typeof schema>;
 
 let cached: ServerEnv | undefined;
 
+/**
+ * ¿Se construyó en Netlify? Lo fija el build (next.config.ts → env y
+ * scripts/build-netlify-functions.mjs → define) a partir de NETLIFY=true,
+ * porque las variables de netlify.toml no llegan a las funciones en ejecución.
+ */
+export const BUILT_FOR_NETLIFY = process.env.SCIVALID_PLATFORM === "netlify";
+
+/**
+ * Valores por defecto para que en Netlify solo haga falta OPENAI_API_KEY:
+ * base de datos de Netlify Database, PDFs en Netlify Blobs, subida por
+ * partes, función de fondo, rate limit compartido y URL del sitio.
+ * Cualquier variable definida explícitamente tiene prioridad.
+ */
+export function withPlatformDefaults(src: Record<string, string | undefined>, netlify: boolean): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = Object.fromEntries(Object.entries(src).map(([k, v]) => [k, v === "" ? undefined : v]));
+  const def = (k: string, v: string | undefined) => {
+    if (out[k] === undefined && v !== undefined && v !== "") out[k] = v;
+  };
+  if (netlify) {
+    def("DATABASE_URL", src.NETLIFY_DB_URL);
+    def("APP_URL", src.URL);
+    def("STORAGE_DRIVER", "blobs");
+    def("UPLOAD_MODE", "chunked");
+    def("JOB_RUNNER", "netlify");
+    def("RATE_LIMIT_STORE", "db");
+    def("NODE_ENV", "production");
+  }
+  if (out.OPENAI_API_KEY) def("LLM_PROVIDER", "openai");
+  return out;
+}
+
 export function getEnv(source: Record<string, string | undefined> = process.env): ServerEnv {
   if (cached && source === process.env) return cached;
-  const parsed = schema.safeParse(Object.fromEntries(Object.entries(source).map(([k, v]) => [k, v === "" ? undefined : v])));
+  const parsed = schema.safeParse(withPlatformDefaults(source, source === process.env ? BUILT_FOR_NETLIFY : source.SCIVALID_PLATFORM === "netlify"));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Invalid server environment: ${issues}`);
@@ -65,8 +97,11 @@ export function getEnv(source: Record<string, string | undefined> = process.env)
   if (env.UPLOAD_MODE === "direct" && env.STORAGE_DRIVER !== "s3") {
     throw new Error("UPLOAD_MODE=direct requires STORAGE_DRIVER=s3 (Cloudflare R2 or S3).");
   }
-  if (env.JOB_RUNNER === "netlify" && !env.JOB_SECRET) {
-    throw new Error("JOB_RUNNER=netlify requires JOB_SECRET (at least 32 random characters).");
+  if (env.UPLOAD_MODE === "chunked" && env.STORAGE_DRIVER === "local") {
+    throw new Error("UPLOAD_MODE=chunked requires shared storage (STORAGE_DRIVER=blobs or s3).");
+  }
+  if (env.JOB_RUNNER === "netlify" && !env.JOB_SECRET && env.STORAGE_DRIVER !== "blobs") {
+    throw new Error("JOB_RUNNER=netlify requires JOB_SECRET (at least 32 random characters), or STORAGE_DRIVER=blobs to generate one automatically.");
   }
   if (source === process.env) cached = env;
   return env;

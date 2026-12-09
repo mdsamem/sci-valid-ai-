@@ -54,3 +54,18 @@ Todo esto se prueba con la lista del apartado 4 de `DEPLOY-NETLIFY.md`.
 - **Botón "Reanudar"** para análisis que quedaron en *Queued* o *Failed*. El pipeline ya es reanudable; falta el endpoint y el botón.
 - **Prueba de contrato de `systemClaim`** contra Prisma en `tests/integration`.
 - **Dominio propio y CSP** con `connect-src` limitado a la app y al endpoint de R2.
+
+## Actualización: Netlify sin configuración (Netlify Database + Blobs)
+
+En Netlify ya no se necesitan Neon, R2 ni secretos manuales. El build detecta `NETLIFY=true` y activa automáticamente:
+
+- **Base de datos:** Netlify Database (`@netlify/database`). Las migraciones están en `netlify/database/migrations/` y la URL llega en `NETLIFY_DB_URL`.
+- **Almacenamiento:** Netlify Blobs (`src/server/storage/blobs.ts`).
+- **Subida por partes** de 3 MB (`/api/uploads/start`, `/chunk` y `/complete`). Cada parte exige un marcador creado por el mismo usuario y un tamaño exacto. Al completar se reúnen las partes y se aplican las mismas comprobaciones que en las otras vías.
+- **Secreto HMAC** de la función de fondo, generado una sola vez en Blobs (`onlyIfNew`).
+
+Las vías anteriores (R2 con URL firmada y `JOB_SECRET`) siguen disponibles si se definen sus variables.
+
+**Pruebas:** 109 en verde. Hay 7 nuevas: valores automáticos, prioridad de lo explícito, URL de base de datos, secreto asíncrono, subida de 3 partes con un PDF real, rechazo de partes inválidas o ajenas, y rechazo de un archivo que no es PDF. El bundle de la función se ejecutó con `NETLIFY=true` y sin `JOB_SECRET`: genera el secreto y rechaza las llamadas sin token.
+
+**Sin verificar todavía:** el aprovisionamiento real de Netlify Database y su aplicación del SQL de Prisma, y Blobs en producción. Se comprueba con el primer despliegue.

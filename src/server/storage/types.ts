@@ -23,6 +23,10 @@ export interface StorageProvider {
    * el bucket rechaza un cuerpo de otro tamaño.
    */
   presignPut?(key: string, opts: { contentType: string; contentLength: number; expiresInSeconds: number }): Promise<string>;
+  /** Claves bajo un prefijo (limpieza de subidas abandonadas). */
+  list?(prefix: string): Promise<string[]>;
+  /** Secreto aleatorio persistente, creado al primer uso (Netlify Blobs). */
+  secret?(name: string): Promise<string>;
 }
 
 /** Clave con prefijo de usuario: aislamiento + borrado por usuario sencillo. */
@@ -36,3 +40,9 @@ export const paperStorageKey = (userId: string, paperId: string) =>
  */
 export const incomingStorageKey = (userId: string, uploadId: string) =>
   `incoming/${userId}/${uploadId}.pdf`;
+
+/** Subida por partes (Netlify Blobs): cada parte cabe en el límite de las funciones. */
+export const chunkedUploadPrefix = (userId: string, uploadId: string) => `incoming/${userId}/${uploadId}/`;
+export const chunkKey = (userId: string, uploadId: string, index: number) =>
+  `${chunkedUploadPrefix(userId, uploadId)}part-${String(index).padStart(4, "0")}`;
+export const chunkMetaKey = (userId: string, uploadId: string) => `${chunkedUploadPrefix(userId, uploadId)}meta`;

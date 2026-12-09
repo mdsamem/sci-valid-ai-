@@ -49,7 +49,7 @@ export function uploadPaper(file: File, onProgress: (pct: number) => void, signa
   });
 }
 
-export type UploadMode = "multipart" | "direct";
+export type UploadMode = "multipart" | "direct" | "chunked";
 
 /**
  * Subida directa al bucket (despliegue serverless): pide una URL firmada,
@@ -79,6 +79,47 @@ export async function uploadPaperDirect(file: File, onProgress: (pct: number) =>
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ uploadId: presign.uploadId, fileName: file.name }),
+    signal,
+  });
+  onProgress(100);
+  return res;
+}
+
+/**
+ * Subida por partes (Netlify Blobs): el servidor indica el tamaño de parte;
+ * cada parte se reintenta hasta 3 veces. La barra llega al 95 % con la
+ * última parte; el último tramo es la validación del PDF.
+ */
+export async function uploadPaperChunked(file: File, onProgress: (pct: number) => void, signal?: AbortSignal): Promise<UploadResponse> {
+  const start = await json<{ uploadId: string; chunkSize: number; parts: number }>("/api/uploads/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileName: file.name, size: file.size, contentType: file.type || "application/pdf" }),
+    signal,
+  });
+  for (let i = 0; i < start.parts; i++) {
+    const part = file.slice(i * start.chunkSize, Math.min(file.size, (i + 1) * start.chunkSize));
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await json<{ ok: true }>(`/api/uploads/chunk?uploadId=${encodeURIComponent(start.uploadId)}&index=${i}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: part,
+          signal,
+        });
+        break;
+      } catch (e) {
+        // Errores 4xx no se reintentan (sesión caducada, tamaño inválido…).
+        if (attempt >= 3 || signal?.aborted || (e instanceof ApiError && e.status >= 400 && e.status < 500)) throw e;
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+      }
+    }
+    onProgress(Math.round(((i + 1) / start.parts) * 95));
+  }
+  const res = await json<UploadResponse>("/api/uploads/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ uploadId: start.uploadId, fileName: file.name }),
     signal,
   });
   onProgress(100);

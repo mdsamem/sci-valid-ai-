@@ -1,9 +1,11 @@
 # SCI·VALID AI en Netlify. Guía completa: docs/DEPLOY-NETLIFY.md
+# Configuración automática: base de datos (Netlify Database), PDFs (Netlify
+# Blobs), subida por partes y función de fondo. Solo hace falta OPENAI_API_KEY.
 
 [build]
-  # 1) aplica migraciones (usa DIRECT_URL) si ya existen, 2) empaqueta la función de fondo, 3) next build.
-  # La primera migración la genera .github/workflows/initial-migration.yml.
-  command = "if ls prisma/migrations/*/migration.sql >/dev/null 2>&1; then npx prisma migrate deploy; else echo 'Sin migraciones todavía: se omite migrate deploy'; fi && npm run build:functions && npm run build"
+  # Netlify Database aplica sola las migraciones de netlify/database/migrations/
+  # antes de publicar (la instala @netlify/database en package.json).
+  command = "npm run build:functions && npm run build"
   publish = ".next"
 
 [build.environment]

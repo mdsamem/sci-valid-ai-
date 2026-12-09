@@ -12,12 +12,9 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  // Conexión con pooler (Neon/Supabase): la usan las funciones serverless.
-  url       = env("DATABASE_URL")
-  // Conexión directa sin pooler: solo para migraciones (prisma migrate).
-  // En local puede ser la misma URL que DATABASE_URL.
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+  // En Netlify la URL llega como NETLIFY_DB_URL y se pasa en src/server/db/client.ts.
+  url      = env("DATABASE_URL")
 }
 
 // ───────────────────────────── Enums ─────────────────────────────

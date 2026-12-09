@@ -21,6 +21,7 @@ await build({
   target: "node22",
   format: "esm",
   conditions: ["react-server"],
+  define: { "process.env.SCIVALID_PLATFORM": JSON.stringify(process.env.NETLIFY === "true" ? "netlify" : "node") },
   tsconfig: path.join(root, "tsconfig.json"),
   // Paquetes con binarios o archivos auxiliares: Netlify los incluye desde
   // node_modules (ver external_node_modules / included_files en netlify.toml).

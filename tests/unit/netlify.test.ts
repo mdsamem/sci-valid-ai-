@@ -268,3 +268,128 @@ describe("subida directa al bucket", () => {
     expect((await ask()).status).toBe(429);
   });
 });
+
+// ── Configuración automática en Netlify + subida por partes (Blobs) ─────
+import { BUILT_FOR_NETLIFY, withPlatformDefaults } from "@/server/config/env";
+import { databaseUrl } from "@/server/db/url";
+import { CHUNK_SIZE, chunkHandler, completeChunkedHandler, startChunkedHandler } from "@/server/handlers/direct-upload";
+
+describe("configuración automática en Netlify", () => {
+  it("en Netlify basta con OPENAI_API_KEY", () => {
+    const env = getEnv({ SCIVALID_PLATFORM: "netlify", NETLIFY_DB_URL: "postgresql://u:p@db.example/x", URL: "https://mi-sitio.netlify.app", OPENAI_API_KEY: "sk-test" });
+    expect(env.DATABASE_URL).toBe("postgresql://u:p@db.example/x");
+    expect(env.APP_URL).toBe("https://mi-sitio.netlify.app");
+    expect(env.STORAGE_DRIVER).toBe("blobs");
+    expect(env.UPLOAD_MODE).toBe("chunked");
+    expect(env.JOB_RUNNER).toBe("netlify");
+    expect(env.RATE_LIMIT_STORE).toBe("db");
+    expect(env.LLM_PROVIDER).toBe("openai");
+    expect(env.JOB_SECRET).toBeUndefined(); // se genera en Blobs
+  });
+
+  it("las variables explícitas mandan; fuera de Netlify no cambia nada", () => {
+    const d = withPlatformDefaults({ STORAGE_DRIVER: "s3", APP_URL: "https://propio.example", URL: "https://x.netlify.app" }, true);
+    expect(d.STORAGE_DRIVER).toBe("s3");
+    expect(d.APP_URL).toBe("https://propio.example");
+    const local = getEnv({});
+    expect(local.STORAGE_DRIVER).toBe("local");
+    expect(local.JOB_RUNNER).toBe("inline");
+    expect(local.LLM_PROVIDER).toBe("mock");
+    expect(BUILT_FOR_NETLIFY).toBe(false);
+    expect(() => getEnv({ UPLOAD_MODE: "chunked" })).toThrow(/shared storage/);
+  });
+
+  it("URL de base de datos: NETLIFY_DB_URL como respaldo y pgbouncer en poolers", () => {
+    expect(databaseUrl({ NETLIFY_DB_URL: "postgresql://u:p@h/db" })).toBe("postgresql://u:p@h/db");
+    expect(databaseUrl({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require" })).toBe("postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require&pgbouncer=true");
+    expect(databaseUrl({})).toBeUndefined();
+  });
+
+  it("el runner acepta el secreto como función asíncrona", async () => {
+    const seen: string[] = [];
+    const runner = createNetlifyJobRunner({
+      functionUrl: "https://x/f", secret: async () => SECRET, now: () => 1_800_000_000_000,
+      fetch: (async (_u: string, init: RequestInit) => { seen.push((init.headers as Record<string, string>)["x-sci-job"]!); return new Response(null, { status: 202 }); }) as typeof fetch,
+    });
+    await runner.enqueue("abc12345");
+    expect(verifyJobToken(SECRET, "abc12345", seen[0]!, 1_800_000_000)).toBe(true);
+  });
+});
+
+describe("subida por partes (Netlify Blobs)", () => {
+  function makeDeps() {
+    const storage = createLocalStorage(mkdtempSync(path.join(tmpdir(), "scivalid-chunk-")));
+    const queued: string[] = [];
+    const env = { ...getEnv({ NODE_ENV: "test", APP_URL: APP, MAX_PDF_SIZE_MB: "25" }), UPLOAD_MODE: "chunked" } as AppDeps["env"];
+    const d: AppDeps = {
+      repos: createMemoryRepositories(), env, storage, inspectPdf, llmConnected: false,
+      jobs: { enqueue: (id) => void queued.push(id) },
+      limiters: { login: createMemoryRateLimiter(5, 1e5), register: createMemoryRateLimiter(9, 1e5), upload: createMemoryRateLimiter(5, 1e5), lookup: createMemoryRateLimiter(5, 1e5) },
+    };
+    return { d, storage, queued };
+  }
+  const req = (method: string, url: string, body: BodyInit | null, cookie: string, type = "application/json") =>
+    new Request(APP + url, { method, headers: { "content-type": type, origin: APP, cookie }, body });
+  async function signUp(d: AppDeps, email = "ana@example.org") {
+    const res = await registerHandler(d)(new Request(APP + "/api/register", { method: "POST", headers: { "content-type": "application/json", origin: APP }, body: JSON.stringify({ name: "Dra. Ana", email, password: "patologia2026" }) }));
+    return res.headers.get("set-cookie")!.split(";")[0]!;
+  }
+  /** PDF real (ok.pdf) con relleno tras %%EOF para superar varias partes. */
+  function bigPdf() {
+    const base = pdf("ok.pdf");
+    const out = new Uint8Array(CHUNK_SIZE * 2 + 12345);
+    out.set(base, 0);
+    out.fill(0x20, base.byteLength); // espacios: pdf.js los ignora
+    return out;
+  }
+  async function upload(d: AppDeps, cookie: string, bytes: Uint8Array) {
+    const s = (await (await startChunkedHandler(d)(req("POST", "/api/uploads/start", JSON.stringify({ fileName: "p.pdf", size: bytes.byteLength, contentType: "application/pdf" }), cookie))).json()) as { uploadId: string; chunkSize: number; parts: number };
+    for (let i = 0; i < s.parts; i++) {
+      const part = bytes.subarray(i * s.chunkSize, Math.min(bytes.byteLength, (i + 1) * s.chunkSize));
+      const r = await chunkHandler(d)(req("PUT", `/api/uploads/chunk?uploadId=${s.uploadId}&index=${i}`, part, cookie, "application/octet-stream"));
+      expect(r.status).toBe(200);
+    }
+    return s;
+  }
+
+  it("un PDF de varias partes se reúne, se valida y crea el análisis; incoming/ queda vacío", async () => {
+    const { d, storage, queued } = makeDeps();
+    const cookie = await signUp(d);
+    const bytes = bigPdf();
+    const s = await upload(d, cookie, bytes);
+    expect(s.parts).toBe(3);
+    const done = await completeChunkedHandler(d)(req("POST", "/api/uploads/complete", JSON.stringify({ uploadId: s.uploadId, fileName: "p.pdf" }), cookie));
+    expect(done.status).toBe(202);
+    expect(queued).toHaveLength(1);
+    const user = await d.repos.users.findByEmail("ana@example.org");
+    expect(await storage.list!(`incoming/${user!.id}/`)).toEqual([]);
+  });
+
+  it("rechaza partes sin subida iniciada, de tamaño incorrecto, fuera de rango o de otro usuario", async () => {
+    const { d } = makeDeps();
+    const ana = await signUp(d, "ana@example.org");
+    const bob = await signUp(d, "bob@example.org");
+    const ghost = "11111111-2222-4333-8444-555555555555";
+    expect((await chunkHandler(d)(req("PUT", `/api/uploads/chunk?uploadId=${ghost}&index=0`, new Uint8Array(10), ana, "application/octet-stream"))).status).toBe(404);
+
+    const s = (await (await startChunkedHandler(d)(req("POST", "/api/uploads/start", JSON.stringify({ fileName: "p.pdf", size: CHUNK_SIZE + 10, contentType: "application/pdf" }), ana))).json()) as { uploadId: string };
+    const put = (cookie: string, index: number, n: number) => chunkHandler(d)(req("PUT", `/api/uploads/chunk?uploadId=${s.uploadId}&index=${index}`, new Uint8Array(n), cookie, "application/octet-stream"));
+    expect((await put(ana, 0, 100)).status).toBe(400); // la parte 0 debe medir CHUNK_SIZE
+    expect((await put(ana, 2, 10)).status).toBe(400); // solo hay 2 partes
+    expect((await put(bob, 1, 10)).status).toBe(404); // el marcador es de Ana
+    expect((await put(ana, 1, 10)).status).toBe(200);
+    // Falta la parte 0: complete no crea nada.
+    const r = await completeChunkedHandler(d)(req("POST", "/api/uploads/complete", JSON.stringify({ uploadId: s.uploadId, fileName: "p.pdf" }), ana));
+    expect(r.status).toBe(400);
+  });
+
+  it("un archivo que no es PDF se rechaza al completar", async () => {
+    const { d, queued } = makeDeps();
+    const cookie = await signUp(d);
+    const fake = new TextEncoder().encode("<html>not a pdf</html>".padEnd(500, " "));
+    const s = await upload(d, cookie, fake);
+    const r = await completeChunkedHandler(d)(req("POST", "/api/uploads/complete", JSON.stringify({ uploadId: s.uploadId, fileName: "p.pdf" }), cookie));
+    expect(r.status).toBe(400);
+    expect(queued).toHaveLength(0);
+  });
+});

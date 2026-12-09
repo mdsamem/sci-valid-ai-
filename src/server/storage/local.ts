@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { StorageProvider } from "./types";
 
@@ -27,6 +27,14 @@ export function createLocalStorage(rootDir: string): StorageProvider {
     },
     async size(key) {
       return stat(resolveKey(key)).then((st) => st.size, () => null);
+    },
+    async list(prefix) {
+      const dir = resolveKey(prefix.endsWith("/") ? prefix + "_" : prefix).replace(/[\\/]_$/, "");
+      const files = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+      return files
+        .filter((f) => f.isFile())
+        .map((f) => path.relative(root, path.join(f.parentPath ?? (f as unknown as { path: string }).path, f.name)).split(path.sep).join("/"))
+        .filter((k) => k.startsWith(prefix));
     },
     async signedUrl() {
       // En local los archivos se sirven a través de una ruta autenticada (fase de informes).
