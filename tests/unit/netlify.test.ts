@@ -302,7 +302,7 @@ describe("configuración automática en Netlify", () => {
   });
 
   it("URL de base de datos: NETLIFY_DB_URL como respaldo y pgbouncer en poolers", () => {
-    expect(databaseUrl({ NETLIFY_DB_URL: "postgresql://u:p@h/db" })).toBe("postgresql://u:p@h/db");
+    expect(databaseUrl({ NETLIFY_DB_URL: "postgresql://u:p@h/db" })).toBe("postgresql://u:p@h/db?pgbouncer=true");
     expect(databaseUrl({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require" })).toBe("postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require&pgbouncer=true");
     expect(databaseUrl({})).toBeUndefined();
   });

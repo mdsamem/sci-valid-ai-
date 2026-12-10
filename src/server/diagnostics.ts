@@ -61,6 +61,32 @@ export async function runDiagnostics() {
     return "ok";
   });
 
+  // Registro real de principio a fin con una cuenta de prueba que se borra al final.
+  report.registerProbe = await check(async () => {
+    const { getDeps } = await import("@/server/container");
+    const { registerHandler } = await import("@/server/handlers/auth");
+    const { prisma } = await import("@/server/db/client");
+    const d = getDeps();
+    const email = `health-probe-${Date.now()}@example.org`;
+    try {
+      const res = await registerHandler(d)(
+        new Request(`${d.env.APP_URL}/api/register`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: d.env.APP_URL, "x-forwarded-for": `health-${Date.now()}` },
+          body: JSON.stringify({ name: "Health Probe", email, password: "health-check-2026" }),
+        }),
+      );
+      const body = (await res.text()).slice(0, 200);
+      if (res.status !== 201) throw new Error(`status ${res.status}: ${body}`);
+      return "status 201, session cookie set";
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      throw new Error(`${code ? `[${code}] ` : ""}${clean(e)}`);
+    } finally {
+      await prisma.user.deleteMany({ where: { email } }).catch(() => undefined);
+    }
+  });
+
   if (envOk && getEnv().STORAGE_DRIVER === "blobs") {
     report.blobs = await check(async () => {
       const { createBlobsStorage } = await import("@/server/storage/blobs");

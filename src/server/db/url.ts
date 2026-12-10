@@ -8,7 +8,10 @@ export function databaseUrl(env: Record<string, string | undefined> = process.en
   if (!raw) return undefined;
   try {
     const u = new URL(raw);
-    if (u.hostname.includes("-pooler") && !u.searchParams.has("pgbouncer")) u.searchParams.set("pgbouncer", "true");
+    // Netlify Database puede pasar por un pooler en modo transacción: sin
+    // sentencias preparadas se evita el error "prepared statement already exists".
+    const pooled = u.hostname.includes("-pooler") || (!env.DATABASE_URL && !!env.NETLIFY_DB_URL);
+    if (pooled && !u.searchParams.has("pgbouncer")) u.searchParams.set("pgbouncer", "true");
     return u.toString();
   } catch {
     return raw;
