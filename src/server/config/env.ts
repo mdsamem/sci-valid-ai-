@@ -85,7 +85,9 @@ export function withPlatformDefaults(src: Record<string, string | undefined>, ne
     def("RATE_LIMIT_STORE", "db");
     def("NODE_ENV", "production");
   }
-  if (out.OPENAI_API_KEY) def("LLM_PROVIDER", "openai");
+  // Con clave de Anthropic se usa Claude; si solo hay de OpenAI, OpenAI.
+  if (out.ANTHROPIC_API_KEY) def("LLM_PROVIDER", "anthropic");
+  else if (out.OPENAI_API_KEY) def("LLM_PROVIDER", "openai");
   return out;
 }
 

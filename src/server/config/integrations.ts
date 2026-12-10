@@ -1,4 +1,5 @@
 import "server-only";
+import { getEnv } from "@/server/config/env";
 
 // Estado de integraciones para la UI. Devuelve SOLO booleanos y nombres:
 // nunca el valor de una clave.
@@ -11,20 +12,22 @@ export interface IntegrationStatus {
 }
 
 export function getIntegrationStatus(): IntegrationStatus[] {
-  const env = process.env;
+  // getEnv aplica los valores automáticos de Netlify (proveedor, almacenamiento…).
+  const env = getEnv() as unknown as Record<string, string | undefined>;
   const provider = env.LLM_PROVIDER ?? "mock";
   const hasKey = (provider === "anthropic" && !!env.ANTHROPIC_API_KEY) || (provider === "openai" && !!env.OPENAI_API_KEY);
   const llm = provider !== "mock" && hasKey;
+  const defaultModel = provider === "anthropic" ? "claude-sonnet-5-5 (default)" : "gpt-6.2-sol (default)";
   return [
     {
       key: "llm",
       label: "AI model",
       connected: llm,
       detail: llm
-        ? `Provider: ${provider} · model: ${env.LLM_MODEL || "gpt-6.2-sol (default)"}`
+        ? `Provider: ${provider} · model: ${env.LLM_MODEL || defaultModel}`
         : "Not connected — papers are read and classified, but not appraised. Nothing is simulated.",
     },
-    { key: "storage", label: "PDF storage", connected: env.STORAGE_DRIVER === "s3", detail: env.STORAGE_DRIVER === "s3" ? "Cloud bucket (private)" : "Local development storage" },
+    { key: "storage", label: "PDF storage", connected: env.STORAGE_DRIVER !== "local", detail: env.STORAGE_DRIVER === "blobs" ? "Netlify Blobs (private)" : env.STORAGE_DRIVER === "s3" ? "Cloud bucket (private)" : "Local development storage" },
     ...literature(env),
   ];
 }

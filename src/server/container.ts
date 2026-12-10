@@ -6,6 +6,7 @@ import type { AppDeps } from "@/server/handlers/deps";
 import { extractPdfText } from "@/server/pdf/extract";
 import { inspectPdf } from "@/server/pdf/inspect";
 import { createOpenAIProvider } from "@/server/ai/providers/openai";
+import { createAnthropicProvider } from "@/server/ai/providers/anthropic";
 import { createLiterature } from "@/server/literature/service";
 import type { LLMProvider } from "@/server/ai/types";
 import { createInlineJobRunner, createNetlifyJobRunner } from "@/server/pipeline/jobRunner";
@@ -22,6 +23,8 @@ import type { StorageProvider } from "@/server/storage/types";
 const MIN = 60 * 1000;
 /** Recomendado por OpenAI para trabajo diario (dic. 2026). Cambiable con LLM_MODEL. */
 export const DEFAULT_OPENAI_MODEL = "gpt-6.2-sol";
+/** Recomendado por Anthropic como el mejor equilibrio entre calidad y costo. */
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
 let deps: AppDeps | undefined;
 
 export function getDeps(): AppDeps {
@@ -42,11 +45,12 @@ export function getDeps(): AppDeps {
       : createLocalStorage(env.STORAGE_LOCAL_DIR);
   const llmConnected = llmIsReal(env);
   let llm: LLMProvider | undefined;
-  if (llmConnected && env.LLM_PROVIDER === "openai") {
+  if (llmConnected && env.LLM_PROVIDER === "anthropic") {
+    llm = createAnthropicProvider({ apiKey: env.ANTHROPIC_API_KEY!, model: env.LLM_MODEL ?? DEFAULT_ANTHROPIC_MODEL });
+  } else if (llmConnected && env.LLM_PROVIDER === "openai") {
     llm = createOpenAIProvider({ apiKey: env.OPENAI_API_KEY!, model: env.LLM_MODEL ?? DEFAULT_OPENAI_MODEL });
-  } else if (llmConnected) {
-    throw new Error(`LLM_PROVIDER=${env.LLM_PROVIDER} is not implemented yet. Use "openai" or "mock".`);
   }
+
   const log = (msg: string, err?: unknown) => console.error(`[sci-valid] ${msg}`, err ?? "");
   const literature =
     env.LITERATURE_ENABLED === "true"

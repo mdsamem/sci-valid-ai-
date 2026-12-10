@@ -27,6 +27,7 @@ export async function runDiagnostics() {
       NETLIFY_DB_URL: !!process.env.NETLIFY_DB_URL,
       DATABASE_URL: !!process.env.DATABASE_URL,
       OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
       URL: process.env.URL ?? null,
     },
   };
@@ -77,6 +78,23 @@ export async function runDiagnostics() {
       const secret = await getDeps().jobSecret?.();
       if (!secret || secret.length < 32) throw new Error("secret not available");
       return "available";
+    });
+  }
+
+  // Verifica la clave de IA con la lista de modelos (gratuita, no genera texto).
+  if (envOk && getEnv().LLM_PROVIDER !== "mock") {
+    report.aiKey = await check(async () => {
+      const env = getEnv();
+      const anthropic = env.LLM_PROVIDER === "anthropic";
+      const key = anthropic ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
+      if (!key) throw new Error(`${anthropic ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"} is not set`);
+      const res = await fetch(anthropic ? "https://api.anthropic.com/v1/models?limit=1" : "https://api.openai.com/v1/models", {
+        headers: anthropic ? { "x-api-key": key, "anthropic-version": "2023-06-01" } : { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status === 401 || res.status === 403) throw new Error(`${env.LLM_PROVIDER}: the API key was rejected (${res.status})`);
+      if (!res.ok) throw new Error(`${env.LLM_PROVIDER}: unexpected status ${res.status}`);
+      return `${env.LLM_PROVIDER}: key accepted`;
     });
   }
 
