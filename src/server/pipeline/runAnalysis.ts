@@ -163,6 +163,22 @@ export const DEFAULT_HANDLERS: Record<StepKey, StepHandler> = {
   },
 };
 
+/** Primera línea del error, sin credenciales, acotada. */
+export function technicalReason(err: unknown): string {
+  const raw = err instanceof Error ? `${err.name !== "Error" ? `${err.name}: ` : ""}${err.message}` : String(err);
+  return (
+    raw
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(" ")
+      .replace(/postgres(ql)?:\/\/\S+/gi, "postgres://***")
+      .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
+      .slice(0, 300) || "unknown error"
+  );
+}
+
 export async function runAnalysis(analysisId: string, deps: PipelineDeps): Promise<void> {
   const now = deps.now ?? (() => new Date());
   const handlers = { ...DEFAULT_HANDLERS, ...(deps.llm ? createAiHandlers(deps.llm) : {}), ...deps.handlers };
@@ -193,14 +209,15 @@ export async function runAnalysis(analysisId: string, deps: PipelineDeps): Promi
       await deps.analyses.systemSetStep(analysisId, key, { status: outcome.status, message: outcome.message ?? null, finishedAt: now() });
     } catch (err) {
       deps.log?.(`analysis ${analysisId} step ${key} failed`, err);
-      // Los errores del proveedor de IA tienen un mensaje apto para el usuario; el resto no se muestra.
-      const userMessage = err instanceof LLMError ? err.message : "This step failed.";
+      // Errores del proveedor de IA: mensaje apto para el usuario. El resto: motivo técnico
+      // breve y saneado (sin URLs de conexión ni claves) para poder diagnosticarlo.
+      const userMessage = err instanceof LLMError ? err.message : `This step failed: ${technicalReason(err)}`;
       await deps.analyses.systemSetStep(analysisId, key, { status: "FAILED", message: userMessage, finishedAt: now() });
       await deps.analyses.systemSetStatus(analysisId, "FAILED", {
         errorMessage:
           err instanceof LLMError && err.kind === "auth"
             ? "The AI provider rejected the API key. Check OPENAI_API_KEY in the server settings, then retry."
-            : "The analysis stopped before finishing. Completed steps were saved; it can be resumed.",
+            : `The analysis stopped at step "${key}": ${userMessage} Completed steps were saved; it can be resumed.`,
       });
       return;
     }

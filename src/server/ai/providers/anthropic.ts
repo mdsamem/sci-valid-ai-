@@ -96,7 +96,8 @@ export function createAnthropicProvider(opts: AnthropicOptions): LLMProvider {
         signal: AbortSignal.timeout(opts.timeoutMs ?? 180_000),
         body: JSON.stringify({
           model: opts.model,
-          max_tokens: req.maxOutputTokens ?? 8000,
+          // Margen amplio: solo se cobra lo generado, y un JSON cortado no sirve.
+          max_tokens: Math.max(req.maxOutputTokens ?? 8000, 16000),
           system,
           messages: [{ role: "user", content: req.input }],
           ...(structured && { output_config: { format: { type: "json_schema", schema } } }),

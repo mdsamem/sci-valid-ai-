@@ -204,7 +204,7 @@ describe("pipeline REAL con IA simulada", () => {
     await runAnalysis(analysisId, { analyses: repos.analyses, storage, extractText: extractPdfText, llmConnected: true, llm: mockLLM({ bias_assessment: [missing, missing] }) });
     let st = (await repos.analyses.findStatus(analysisId, userId))!;
     expect(st.analysis.status).toBe("FAILED");
-    expect(st.steps.find((s) => s.key === "DETECTING_BIAS")!.message).toBe("The AI output for bias did not pass validation.");
+    expect(st.steps.find((s) => s.key === "DETECTING_BIAS")!.message).toBe("The AI output for bias did not pass validation (core: must contain each core domain exactly once).");
     expect(st.analysis.scores.methodology).toBe(78); // lo previo se conserva
 
     const resumed = mockLLM();

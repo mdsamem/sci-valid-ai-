@@ -18,16 +18,18 @@ export async function runStructured<T>(
   req: { purpose: string; instructions: string; input: string; schema: Record<string, unknown>; schemaName: string; zod: z.ZodType<T> },
 ): Promise<T> {
   let hint = "";
+  let lastIssues = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await ctx.llm.complete({ ...req, input: req.input + hint });
     const parsed = req.zod.safeParse(res.output);
     if (parsed.success) return parsed.data;
-    hint = `\n\nYour previous answer was rejected by validation: ${parsed.error.issues
+    lastIssues = parsed.error.issues
       .slice(0, 5)
       .map((i) => `${i.path.join(".")}: ${i.message}`)
-      .join("; ")}. Answer again following the schema and ranges exactly.`;
+      .join("; ");
+    hint = `\n\nYour previous answer was rejected by validation: ${lastIssues}. Answer again following the schema and ranges exactly.`;
   }
-  throw new LLMError(`The AI output for ${req.purpose} did not pass validation.`, "invalid_json", false);
+  throw new LLMError(`The AI output for ${req.purpose} did not pass validation (${lastIssues.slice(0, 200)}).`, "invalid_json", false);
 }
 
 export interface RawFinding {

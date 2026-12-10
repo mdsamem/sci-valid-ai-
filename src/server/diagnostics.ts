@@ -113,6 +113,18 @@ export async function runDiagnostics() {
     });
   }
 
+  // Últimos pasos fallidos (solo nombre del paso y motivo técnico; sin datos de artículos).
+  report.recentFailures = await check(async () => {
+    const { prisma } = await import("@/server/db/client");
+    const rows = await prisma.analysisStep.findMany({
+      where: { status: "FAILED" },
+      orderBy: { finishedAt: "desc" },
+      take: 3,
+      select: { key: true, message: true, finishedAt: true },
+    });
+    return rows.length ? rows.map((r) => `${r.finishedAt?.toISOString() ?? "?"} ${r.key}: ${clean(r.message ?? "")}`).join(" | ") : "none";
+  });
+
   report.passwordHashing = await check(async () => {
     const { hashPassword } = await import("@/server/auth/password");
     await hashPassword("diagnostic-only-0000");
