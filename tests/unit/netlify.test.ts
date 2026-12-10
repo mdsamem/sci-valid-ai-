@@ -348,7 +348,7 @@ describe("subida por partes (Netlify Blobs)", () => {
     const s = (await (await startChunkedHandler(d)(req("POST", "/api/uploads/start", JSON.stringify({ fileName: "p.pdf", size: bytes.byteLength, contentType: "application/pdf" }), cookie))).json()) as { uploadId: string; chunkSize: number; parts: number };
     for (let i = 0; i < s.parts; i++) {
       const part = bytes.subarray(i * s.chunkSize, Math.min(bytes.byteLength, (i + 1) * s.chunkSize));
-      const r = await chunkHandler(d)(req("PUT", `/api/uploads/chunk?uploadId=${s.uploadId}&index=${i}`, part, cookie, "application/octet-stream"));
+      const r = await chunkHandler(d)(req("PUT", `/api/uploads/chunk?uploadId=${s.uploadId}&index=${i}`, part as BodyInit, cookie, "application/octet-stream"));
       expect(r.status).toBe(200);
     }
     return s;

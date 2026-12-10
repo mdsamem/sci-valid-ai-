@@ -56,7 +56,7 @@ async function signUp(d: AppDeps, email = "ana@example.org") {
 
 function uploadReq(bytes: Uint8Array, name: string, cookie: string, origin = APP) {
   const form = new FormData();
-  form.append("file", new File([bytes], name, { type: "application/pdf" }));
+  form.append("file", new File([bytes as BlobPart], name, { type: "application/pdf" }));
   return new Request(APP + "/api/papers/upload", { method: "POST", headers: { cookie, origin }, body: form });
 }
 

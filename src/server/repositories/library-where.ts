@@ -15,7 +15,7 @@ export function libraryWhere(userId: string, q: LibraryQuery) {
   const created =
     q.from || q.to ? { createdAt: { ...(q.from && { gte: dayStart(q.from) }), ...(q.to && { lt: nextDay(q.to) }) } } : {};
   const status =
-    q.status === "PROCESSING" ? { status: { in: ["PROCESSING", "QUEUED"] } } : q.status ? { status: q.status } : {};
+    q.status === "PROCESSING" ? { status: { in: ["PROCESSING", "QUEUED"] as ("PROCESSING" | "QUEUED")[] } } : q.status ? { status: q.status } : {};
   const paper: Record<string, unknown> = {};
   if (q.q) paper.title = { contains: q.q, mode: "insensitive" };
   if (q.design) paper.studyType = q.design;

@@ -5,7 +5,9 @@
 [build]
   # Netlify Database aplica sola las migraciones de netlify/database/migrations/
   # antes de publicar (la instala @netlify/database en package.json).
-  command = "npm run build:functions && npm run build"
+  # Si el entorno de build no instaló dependencias (p. ej. un despliegue desde
+  # una copia local sin node_modules), se instalan desde package-lock.json.
+  command = "( [ -d node_modules/esbuild ] || npm ci --include=dev ) && npm run build:functions && npm run build"
   publish = ".next"
 
 [build.environment]
