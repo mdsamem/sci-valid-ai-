@@ -66,7 +66,13 @@ export const BUILT_FOR_NETLIFY = process.env.SCIVALID_PLATFORM === "netlify";
  * Cualquier variable definida explícitamente tiene prioridad.
  */
 export function withPlatformDefaults(src: Record<string, string | undefined>, netlify: boolean): Record<string, string | undefined> {
-  const out: Record<string, string | undefined> = Object.fromEntries(Object.entries(src).map(([k, v]) => [k, v === "" ? undefined : v]));
+  // Se recortan espacios y comillas envolventes: errores típicos al pegar claves en un panel.
+  const tidy = (v: string | undefined) => {
+    if (v === undefined) return undefined;
+    const t = v.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+    return t === "" ? undefined : t;
+  };
+  const out: Record<string, string | undefined> = Object.fromEntries(Object.entries(src).map(([k, v]) => [k, tidy(v)]));
   const def = (k: string, v: string | undefined) => {
     if (out[k] === undefined && v !== undefined && v !== "") out[k] = v;
   };

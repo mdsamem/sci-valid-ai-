@@ -64,6 +64,8 @@ export async function ingestPdf(d: AppDeps, userId: string, bytes: Uint8Array, o
   const existing = await d.repos.analyses.findPaperBySha(userId, inspection.sha256);
   if (existing?.analysisId) {
     const status = await d.repos.analyses.findStatus(existing.analysisId, userId);
+    // Volver a subir un artículo cuyo análisis falló lo reanuda (p. ej. tras corregir la clave de IA).
+    if (status!.analysis.status === "FAILED") await requeue(d, existing.analysisId, origin);
     return json<UploadResponse>({ analysisId: existing.analysisId, mode: status!.analysis.mode, duplicate: true });
   }
 
@@ -101,6 +103,26 @@ export async function ingestPdf(d: AppDeps, userId: string, bytes: Uint8Array, o
 }
 
 export const sanitizeName = (name: string) => name.replace(/[^\p{L}\p{N} ._()-]/gu, "_").slice(0, 200);
+
+/** Reanuda un análisis fallido: el pipeline salta los pasos ya terminados. */
+async function requeue(d: AppDeps, analysisId: string, origin?: string) {
+  await d.repos.analyses.systemSetStatus(analysisId, "QUEUED", { errorMessage: null });
+  await d.jobs.enqueue(analysisId, { origin });
+}
+
+/** POST /api/analyses/:id/retry */
+export const retryHandler = (d: AppDeps) => async (req: Request, id: string) => {
+  const auth = await authenticate(req, d);
+  if (!auth) return apiError(401, "Your session has expired. Please sign in again.", "unauthorized");
+  if (!isSameOrigin(req, d.env.APP_URL)) return apiError(403, "Invalid request origin.", "forbidden");
+  const limited = await d.limiters.upload.hit(`user:${auth.session.user.id}`);
+  if (!limited.ok) return apiError(429, "Too many attempts. Try again later.", "rate_limited", { "Retry-After": String(limited.retryAfterSec) });
+  const found = await d.repos.analyses.findStatus(id, auth.session.user.id);
+  if (!found) return apiError(404, "Analysis not found.", "not_found");
+  if (found.analysis.status !== "FAILED") return apiError(409, "Only a failed analysis can be retried.", "conflict");
+  await requeue(d, id, new URL(req.url).origin);
+  return withCookie(json({ ok: true }, { status: 202 }), auth.setCookie);
+};
 
 export const statusHandler = (d: AppDeps) => async (req: Request, id: string) => {
   const auth = await authenticate(req, d);

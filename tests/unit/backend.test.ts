@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { createMemoryRateLimiter } from "@/server/auth/rate-limit";
 import { createSession, SESSION_TTL_MS, validateSession } from "@/server/auth/session";
 import { getEnv } from "@/server/config/env";
-import { statusHandler, uploadHandler } from "@/server/handlers/analyses";
+import { retryHandler, statusHandler, uploadHandler } from "@/server/handlers/analyses";
 import { loginHandler, logoutHandler, registerHandler } from "@/server/handlers/auth";
 import type { AppDeps } from "@/server/handlers/deps";
 import { extractPdfText } from "@/server/pdf/extract";
@@ -235,5 +235,38 @@ describe("almacenamiento local", () => {
       threw = true;
     }
     expect(threw).toBe(true);
+  });
+});
+
+describe("reanudar un análisis fallido", () => {
+  it("POST /retry reencola solo análisis FAILED del propio usuario; re-subir el PDF también lo reanuda", async () => {
+    
+    const d = makeDeps();
+    const cookie = await signUp(d);
+    const up = await uploadHandler(d)(uploadReq(pdf("ok.pdf"), "ok.pdf", cookie));
+    const { analysisId } = (await up.json()) as { analysisId: string };
+    const retryReq = (c: string) => new Request(`${APP}/api/analyses/${analysisId}/retry`, { method: "POST", headers: { cookie: c, origin: APP } });
+
+    expect((await retryHandler(d)(retryReq(cookie), analysisId)).status).toBe(409); // no ha fallado
+    await d.repos.analyses.systemSetStatus(analysisId, "FAILED", { errorMessage: "key rejected" });
+    const other = await signUp(d, "otro@example.org");
+    expect((await retryHandler(d)(retryReq(other), analysisId)).status).toBe(404);
+
+    d.queued.length = 0;
+    expect((await retryHandler(d)(retryReq(cookie), analysisId)).status).toBe(202);
+    expect(d.queued).toEqual([analysisId]);
+    const st = await d.repos.analyses.findStatus(analysisId, (await d.repos.users.findByEmail("ana@example.org"))!.id);
+    expect(st!.analysis.status).toBe("QUEUED");
+    expect(st!.analysis.errorMessage).toBe(null);
+
+    await d.repos.analyses.systemSetStatus(analysisId, "FAILED", { errorMessage: "x" });
+    d.queued.length = 0;
+    const again = await uploadHandler(d)(uploadReq(pdf("ok.pdf"), "ok.pdf", cookie));
+    expect(((await again.json()) as { duplicate?: boolean }).duplicate).toBe(true);
+    expect(d.queued).toEqual([analysisId]);
+  });
+
+  it("las claves pegadas con espacios o comillas se limpian", () => {
+    expect(getEnv({ OPENAI_API_KEY: '  "sk-abc123"  ' }).OPENAI_API_KEY).toBe("sk-abc123");
   });
 });

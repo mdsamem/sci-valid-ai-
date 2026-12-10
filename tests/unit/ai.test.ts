@@ -221,6 +221,6 @@ describe("pipeline REAL con IA simulada", () => {
     const llm = createOpenAIProvider({ apiKey: "bad", model: "m", fetch: f.fn });
     await runAnalysis(analysisId, { analyses: repos.analyses, storage, extractText: extractPdfText, llmConnected: true, llm });
     const st = (await repos.analyses.findStatus(analysisId, userId))!;
-    expect(st.analysis.errorMessage).toBe("The AI provider rejected the API key. Contact the administrator.");
+    expect(st.analysis.errorMessage).toBe("The AI provider rejected the API key. Check OPENAI_API_KEY in the server settings, then retry.");
   });
 });

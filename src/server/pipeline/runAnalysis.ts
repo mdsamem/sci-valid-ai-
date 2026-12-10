@@ -199,7 +199,7 @@ export async function runAnalysis(analysisId: string, deps: PipelineDeps): Promi
       await deps.analyses.systemSetStatus(analysisId, "FAILED", {
         errorMessage:
           err instanceof LLMError && err.kind === "auth"
-            ? "The AI provider rejected the API key. Contact the administrator."
+            ? "The AI provider rejected the API key. Check OPENAI_API_KEY in the server settings, then retry."
             : "The analysis stopped before finishing. Completed steps were saved; it can be resumed.",
       });
       return;

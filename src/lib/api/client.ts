@@ -126,6 +126,10 @@ export async function uploadPaperChunked(file: File, onProgress: (pct: number) =
   return res;
 }
 
+/** Reanuda un análisis fallido (los pasos terminados no se repiten). */
+export const retryAnalysis = (id: string) =>
+  json<{ ok: true }>(`/api/analyses/${encodeURIComponent(id)}/retry`, { method: "POST" });
+
 export const getAnalysisStatus = (id: string, signal?: AbortSignal) =>
   json<AnalysisStatusResponse>(`/api/analyses/${encodeURIComponent(id)}/status`, { signal, cache: "no-store" });
 

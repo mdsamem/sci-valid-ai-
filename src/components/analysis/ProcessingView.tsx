@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, CircleSlash, Loader2, XCircle } from "lucide-react";
 import { Button, ButtonLink, Card, ProgressBar } from "@/components/ui";
 import { Alert } from "@/components/ui/form";
 import { cn } from "@/lib/cn";
 import { ANALYSIS_STEPS, type StepStatus } from "@/types/analysis";
 import { useAnalysisStatus } from "./useAnalysisStatus";
+import { ApiError, retryAnalysis } from "@/lib/api/client";
 
 const ICON: Record<StepStatus, { icon: typeof Circle; className: string; label: string }> = {
   PENDING: { icon: Circle, className: "text-line", label: "Pending" },
@@ -25,6 +26,20 @@ export function ProcessingView({ id, demo, reportHref }: { id: string; demo: boo
   const finished = data?.steps.filter((s) => s.status === "DONE" || s.status === "SKIPPED").length ?? 0;
   const pct = Math.round((finished / ANALYSIS_STEPS.length) * 100);
   const completed = data?.status === "COMPLETED";
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const onRetry = async () => {
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await retryAnalysis(id);
+      retry(); // vuelve a consultar el estado
+    } catch (e) {
+      setRetryError(e instanceof ApiError ? e.message : "Could not retry the analysis.");
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   useEffect(() => {
     if (!completed) return;
@@ -78,7 +93,16 @@ export function ProcessingView({ id, demo, reportHref }: { id: string; demo: boo
           </Alert>
         )}
         {data?.status === "FAILED" && (
-          <Alert tone="risk" title="The analysis could not be completed">{data.errorMessage ?? "Please try uploading the paper again."}</Alert>
+          <Alert tone="risk" title="The analysis could not be completed">
+            <p>{data.errorMessage ?? "Please try again."}</p>
+            {!demo && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <Button size="sm" onClick={onRetry} disabled={retrying}>{retrying ? "Retrying…" : "Retry analysis"}</Button>
+                <span className="text-xs">Completed steps are kept.</span>
+              </div>
+            )}
+            {retryError && <p className="mt-2 text-sm">{retryError}</p>}
+          </Alert>
         )}
         {completed && (
           <div className="flex flex-wrap items-center gap-3">
