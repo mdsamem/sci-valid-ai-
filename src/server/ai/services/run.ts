@@ -14,7 +14,7 @@ export interface ServiceContext {
  * vuelve a fallar, el paso falla. Nunca se "arregla" una salida inválida.
  */
 export async function runStructured<T>(
-  ctx: ServiceContext,
+  ctx: Pick<ServiceContext, "llm">,
   req: { purpose: string; instructions: string; input: string; schema: Record<string, unknown>; schemaName: string; zod: z.ZodType<T> },
 ): Promise<T> {
   let hint = "";

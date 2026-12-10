@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { filterLibrary } from "@/lib/library";
 import { createMemoryRateLimitStore } from "@/server/auth/rate-limit";
+import type { ThesisRecord } from "@/types/thesis";
 import { getSpecialty } from "@/specialties/registry";
 import type { DimensionScores, StudyDesign } from "@/types/analysis";
 import type { AnalysisSummary } from "@/types/view";
@@ -36,9 +37,66 @@ export function createMemoryRepositories(): Repositories {
 
   const clone = <T>(v: T): T => structuredClone(v);
   const leases = new Map<string, number>();
+  const theses = new Map<string, ThesisRecord & { leaseUntil?: number }>();
+  const pickThesis = (t: ThesisRecord & { leaseUntil?: number }): ThesisRecord => {
+    const { leaseUntil: _l, ...rest } = t;
+    return clone(rest);
+  };
 
   return {
     rateLimits: createMemoryRateLimitStore(),
+    theses: {
+      async create(userId, input, meta) {
+        const id = randomUUID();
+        const i = input;
+        theses.set(id, {
+          id, userId, status: "QUEUED", errorMessage: null, result: null, overallScore: null, verdict: null,
+          modelProvider: meta.modelProvider, modelName: meta.modelName, createdAt: new Date(), completedAt: null,
+          title: i.title, question: i.question, objective: i.objective, population: i.population, design: i.design, setting: i.setting,
+          expectedSample: i.expectedSample, timeframe: i.timeframe, specialty: i.specialty, protocolText: i.protocolText, protocolFileName: i.protocolFileName,
+        });
+        return { id };
+      },
+      async listForUser(userId) {
+        return [...theses.values()]
+          .filter((t) => t.userId === userId)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((t) => ({ id: t.id, title: t.title, status: t.status, overallScore: t.overallScore, verdict: t.verdict, createdAt: t.createdAt }));
+      },
+      async findForUser(id, userId) {
+        const t = theses.get(id);
+        return t && t.userId === userId ? pickThesis(t) : null;
+      },
+      async systemGet(id) {
+        const t = theses.get(id);
+        return t ? pickThesis(t) : null;
+      },
+      async systemSetStatus(id, status, extra) {
+        const t = theses.get(id);
+        if (!t) return;
+        t.status = status;
+        if (extra && "errorMessage" in extra) t.errorMessage = extra.errorMessage ?? null;
+        if (extra?.completedAt) t.completedAt = extra.completedAt;
+      },
+      async systemSaveResult(id, input) {
+        const t = theses.get(id);
+        if (!t) return;
+        t.result = clone(input.result);
+        t.overallScore = input.overallScore;
+        t.verdict = input.verdict;
+      },
+      async systemClaim(id, until, now) {
+        const t = theses.get(id);
+        if (!t || t.status === "COMPLETED") return false;
+        if ((t.leaseUntil ?? 0) > now.getTime()) return false;
+        t.leaseUntil = until.getTime();
+        return true;
+      },
+      async systemRelease(id) {
+        const t = theses.get(id);
+        if (t) t.leaseUntil = undefined;
+      },
+    },
     literatureCache: {
       async get(source, key, now) {
         const hit = litCache.get(`${source}|${key}`);

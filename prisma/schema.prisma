@@ -162,6 +162,7 @@ model User {
   sessions Session[]
   papers   Paper[]
   analyses Analysis[]
+  theses   ThesisEvaluation[]
 
   @@map("users")
 }
@@ -484,4 +485,39 @@ model RateLimitBucket {
 
   @@index([resetAt])
   @@map("rate_limit_buckets")
+}
+
+// Evaluación de temas de tesis (residentes). El resultado se guarda como JSON
+// porque es un informe de lectura, no datos que se consulten por campos.
+model ThesisEvaluation {
+  id               String    @id @default(cuid())
+  userId           String
+  title            String
+  question         String    @db.Text
+  objective        String    @db.Text
+  population       String?   @db.Text
+  design           String?
+  setting          String?
+  expectedSample   String?
+  timeframe        String?
+  specialty        String?
+  /// Texto extraído del protocolo subido (el archivo no se conserva).
+  protocolText     String?   @db.Text
+  protocolFileName String?
+  /// QUEUED | PROCESSING | COMPLETED | FAILED
+  status           String    @default("QUEUED")
+  errorMessage     String?
+  result           Json?
+  overallScore     Int?
+  verdict          String?
+  modelProvider    String?
+  modelName        String?
+  leaseUntil       DateTime?
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("thesis_evaluations")
 }

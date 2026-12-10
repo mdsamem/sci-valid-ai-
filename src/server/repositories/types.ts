@@ -204,6 +204,20 @@ export interface LiteratureCacheRepository {
 export type { RateLimitStore } from "@/server/auth/rate-limit";
 import type { RateLimitStore } from "@/server/auth/rate-limit";
 
+import type { ThesisInput, ThesisRecord, ThesisResult, ThesisStatus, ThesisSummary, ThesisVerdict } from "@/types/thesis";
+
+export interface ThesisRepository {
+  create(userId: string, input: ThesisInput, meta: { modelProvider: string | null; modelName: string | null }): Promise<{ id: string }>;
+  listForUser(userId: string): Promise<ThesisSummary[]>;
+  /** null también si pertenece a otro usuario (no se revela su existencia). */
+  findForUser(id: string, userId: string): Promise<ThesisRecord | null>;
+  systemGet(id: string): Promise<ThesisRecord | null>;
+  systemSetStatus(id: string, status: ThesisStatus, extra?: { errorMessage?: string | null; completedAt?: Date }): Promise<void>;
+  systemSaveResult(id: string, input: { result: ThesisResult; overallScore: number | null; verdict: ThesisVerdict | null }): Promise<void>;
+  systemClaim(id: string, until: Date, now: Date): Promise<boolean>;
+  systemRelease(id: string): Promise<void>;
+}
+
 export interface Repositories {
   users: UserRepository;
   sessions: SessionRepository;
@@ -211,4 +225,5 @@ export interface Repositories {
   literatureCache: LiteratureCacheRepository;
   /** Contadores de rate limit compartidos entre instancias (serverless). */
   rateLimits: RateLimitStore;
+  theses: ThesisRepository;
 }

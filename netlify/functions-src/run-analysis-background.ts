@@ -8,14 +8,20 @@
 
 import { getDeps } from "@/server/container";
 import { createBackgroundHandler } from "@/server/jobs/background";
+import { THESIS_JOB_PREFIX } from "@/server/thesis/run";
 
 export default createBackgroundHandler(() => {
   const d = getDeps();
   if (!d.runPipeline || !d.jobSecret) throw new Error("Background jobs are not configured");
   return {
     secret: d.jobSecret,
-    claim: (id, until, now) => d.repos.analyses.systemClaim(id, until, now),
-    release: (id) => d.repos.analyses.systemRelease(id),
+    // "thesis:<id>" → evaluación de tema de tesis; si no, análisis de artículo.
+    claim: (id, until, now) =>
+      id.startsWith(THESIS_JOB_PREFIX)
+        ? d.repos.theses.systemClaim(id.slice(THESIS_JOB_PREFIX.length), until, now)
+        : d.repos.analyses.systemClaim(id, until, now),
+    release: (id) =>
+      id.startsWith(THESIS_JOB_PREFIX) ? d.repos.theses.systemRelease(id.slice(THESIS_JOB_PREFIX.length)) : d.repos.analyses.systemRelease(id),
     run: d.runPipeline,
     log: d.log,
   };

@@ -4,7 +4,7 @@ import { scoreTone, type Tone } from "@/lib/format";
 const stroke: Record<Tone, string> = { ok: "stroke-ok", warn: "stroke-warn", risk: "stroke-risk", na: "stroke-na" };
 
 /** Gauge semicircular. SVG puro (sin JS); `null` muestra "Not enough data". */
-export function ScoreGauge({ score, size = 220, label = "Overall score" }: { score: number | null; size?: number; label?: string }) {
+export function ScoreGauge({ score, size = 220, label = "Overall score", emptyText = "Not enough data" }: { score: number | null; size?: number; label?: string; emptyText?: string }) {
   const tone = scoreTone(score);
   const arc = "M 20 100 A 80 80 0 0 1 180 100";
   return (
@@ -34,7 +34,7 @@ export function ScoreGauge({ score, size = 220, label = "Overall score" }: { sco
       </svg>
       <div className="absolute inset-x-0 bottom-0 text-center">
         {score == null ? (
-          <span className="text-sm font-medium text-na">Not enough data</span>
+          <span className="text-sm font-medium text-na">{emptyText}</span>
         ) : (
           <span className="font-display text-ink">
             <span className="text-5xl font-bold tracking-tight">{score}</span>

@@ -64,7 +64,7 @@ export function MobileNav() {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-5">
+      <ul className="mx-auto grid max-w-md grid-cols-6">
         {APP_NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           const primary = href === "/analyses/new";
@@ -78,7 +78,7 @@ export function MobileNav() {
                 <span className={cn("grid place-items-center rounded-full", primary ? "size-9 -mt-4 bg-brand-700 text-white shadow" : "size-6")}>
                   <Icon className={primary ? "size-5" : "size-5"} aria-hidden />
                 </span>
-                {primary ? "New" : label.replace("My ", "")}
+                {primary ? "New" : label.replace("My ", "").replace("Temas de tesis", "Tesis")}
               </Link>
             </li>
           );

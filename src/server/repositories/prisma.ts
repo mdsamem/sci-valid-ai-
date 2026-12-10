@@ -1,4 +1,5 @@
 import "server-only";
+import type { ThesisRecord, ThesisResult, ThesisStatus, ThesisVerdict } from "@/types/thesis";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { RELEVANCE_DIMENSIONS, STAT_LABEL } from "@/lib/format";
 import type { SpecialtyReview } from "@/specialties/types";
@@ -11,6 +12,7 @@ import { EMPTY_EVALUATION, type AnalysisRecord, type PaperWithFile, type Reposit
 // Implementación PostgreSQL. Cada consulta de usuario filtra por userId.
 
 type AnalysisRow = Prisma.AnalysisGetPayload<object>;
+type ThesisRow = Prisma.ThesisEvaluationGetPayload<object>;
 type LitSource = Prisma.LiteratureCacheCreateInput["source"];
 type PaperRow = Prisma.PaperGetPayload<{ include: { file: true; specialty: { select: { slug: true } } } }>;
 
@@ -164,7 +166,66 @@ const toSummary = (a: SummaryRow): AnalysisSummary => ({
 });
 
 export function createPrismaRepositories(db: PrismaClient): Repositories {
+  const toThesis = (r: ThesisRow): ThesisRecord => ({
+    id: r.id, userId: r.userId, title: r.title, question: r.question, objective: r.objective, population: r.population, design: r.design,
+    setting: r.setting, expectedSample: r.expectedSample, timeframe: r.timeframe, specialty: r.specialty, protocolText: r.protocolText,
+    protocolFileName: r.protocolFileName, status: r.status as ThesisStatus, errorMessage: r.errorMessage,
+    result: (r.result as unknown as ThesisResult | null) ?? null, overallScore: r.overallScore, verdict: (r.verdict as ThesisVerdict | null) ?? null,
+    modelProvider: r.modelProvider, modelName: r.modelName, createdAt: r.createdAt, completedAt: r.completedAt,
+  });
+
   return {
+    theses: {
+      async create(userId, i, meta) {
+        const r = await db.thesisEvaluation.create({
+          data: {
+            userId, title: i.title, question: i.question, objective: i.objective, population: i.population, design: i.design, setting: i.setting,
+            expectedSample: i.expectedSample, timeframe: i.timeframe, specialty: i.specialty, protocolText: i.protocolText, protocolFileName: i.protocolFileName,
+            modelProvider: meta.modelProvider, modelName: meta.modelName,
+          },
+          select: { id: true },
+        });
+        return { id: r.id };
+      },
+      async listForUser(userId) {
+        const rows = await db.thesisEvaluation.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, title: true, status: true, overallScore: true, verdict: true, createdAt: true },
+        });
+        return rows.map((r) => ({ ...r, status: r.status as ThesisStatus, verdict: (r.verdict as ThesisVerdict | null) ?? null }));
+      },
+      async findForUser(id, userId) {
+        const r = await db.thesisEvaluation.findFirst({ where: { id, userId } });
+        return r ? toThesis(r) : null;
+      },
+      async systemGet(id) {
+        const r = await db.thesisEvaluation.findUnique({ where: { id } });
+        return r ? toThesis(r) : null;
+      },
+      async systemSetStatus(id, status, extra) {
+        await db.thesisEvaluation.update({
+          where: { id },
+          data: { status, ...(extra && "errorMessage" in extra ? { errorMessage: extra.errorMessage ?? null } : {}), ...(extra?.completedAt ? { completedAt: extra.completedAt } : {}) },
+        });
+      },
+      async systemSaveResult(id, input) {
+        await db.thesisEvaluation.update({
+          where: { id },
+          data: { result: input.result as unknown as Prisma.InputJsonValue, overallScore: input.overallScore, verdict: input.verdict },
+        });
+      },
+      async systemClaim(id, until, now) {
+        const r = await db.thesisEvaluation.updateMany({
+          where: { id, status: { not: "COMPLETED" }, OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
+          data: { leaseUntil: until },
+        });
+        return r.count === 1;
+      },
+      async systemRelease(id) {
+        await db.thesisEvaluation.updateMany({ where: { id }, data: { leaseUntil: null } });
+      },
+    },
     rateLimits: {
       // INSERT … ON CONFLICT: incremento atómico aunque lleguen peticiones
       // simultáneas desde varias funciones. Si la ventana caducó, se reinicia.

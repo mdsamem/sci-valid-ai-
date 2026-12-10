@@ -46,6 +46,7 @@ export function createLiterature(cfg: LiteratureConfig) {
     pubmedPmidForDoi: (doi: string) => cached("PUBMED", `doi2pmid:${doi}`, () => pubmed.pmidForDoi(doi)),
     pubmedSearch: (text: string, limit: number, systematicReviewsOnly = false) =>
       cached("PUBMED", `search:${systematicReviewsOnly}:${limit}:${text}`, () => pubmed.search({ text, limit, systematicReviewsOnly })),
+    pubmedCount: (term: string) => cached("PUBMED", `count:${term}`, () => pubmed.count(term)),
     epmcSearch: (text: string, limit: number) => cached("EUROPE_PMC", `search:${limit}:${text}`, () => epmc.search({ text, limit })),
     epmcByDoi: (doi: string) => cached("EUROPE_PMC", `doi:${doi}`, () => epmc.getByDoi(doi)),
     epmcByPmid: (pmid: string) => cached("EUROPE_PMC", `pmid:${pmid}`, () => epmc.getByPmid(pmid)),

@@ -21,7 +21,7 @@ export interface BackgroundDeps {
   log?: (msg: string, err?: unknown) => void;
 }
 
-const ID = /^[A-Za-z0-9_-]{8,64}$/;
+const ID = /^(thesis:)?[A-Za-z0-9_-]{8,64}$/;
 
 export function createBackgroundHandler(getDeps: () => BackgroundDeps) {
   return async (req: Request): Promise<Response> => {

@@ -32,4 +32,6 @@ export interface LiteratureQuery {
   limit?: number;
   /** Solo PubMed: restringir a revisiones sistemáticas. */
   systematicReviewsOnly?: boolean;
+  /** Solo PubMed: orden de resultados. */
+  sort?: "relevance" | "pub_date";
 }

@@ -15,6 +15,7 @@ import { createPrismaRepositories } from "@/server/repositories/prisma";
 import { createLocalStorage } from "@/server/storage/local";
 import { createS3Storage } from "@/server/storage/s3";
 import { createBlobsStorage } from "@/server/storage/blobs";
+import { runThesis, THESIS_JOB_PREFIX } from "@/server/thesis/run";
 import type { StorageProvider } from "@/server/storage/types";
 
 // Composición de dependencias de producción. Un único lugar para cambiar
@@ -56,7 +57,11 @@ export function getDeps(): AppDeps {
     env.LITERATURE_ENABLED === "true"
       ? createLiterature({ contactEmail: env.CONTACT_EMAIL, ncbiApiKey: env.NCBI_API_KEY, ncbiTool: env.NCBI_TOOL, cache: repos.literatureCache })
       : undefined;
-  const runPipeline = (id: string) => runAnalysis(id, { analyses: repos.analyses, storage, extractText: extractPdfText, llmConnected, llm, literature, log });
+  // Una sola cola para dos tipos de trabajo: análisis de artículos y temas de tesis ("thesis:<id>").
+  const runPipeline = (id: string) =>
+    id.startsWith(THESIS_JOB_PREFIX)
+      ? runThesis(id.slice(THESIS_JOB_PREFIX.length), { theses: repos.theses, llm, literature, log })
+      : runAnalysis(id, { analyses: repos.analyses, storage, extractText: extractPdfText, llmConnected, llm, literature, log });
   const rateStore: RateLimitStore = env.RATE_LIMIT_STORE === "db" ? repos.rateLimits : createMemoryRateLimitStore();
   const limiter = (name: string, limit: number, windowMs: number) => createStoreRateLimiter(rateStore, name, limit, windowMs);
   let secretPromise: Promise<string> | undefined;

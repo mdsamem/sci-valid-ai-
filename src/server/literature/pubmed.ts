@@ -21,8 +21,8 @@ export function createPubMed(deps: HttpDeps & { tool: string; email?: string; ap
   const getJson = createThrottledJson(deps, "PubMed", deps.apiKey ? 120 : 350);
   const common = { tool: deps.tool, email: deps.email, api_key: deps.apiKey, retmode: "json" };
 
-  async function esearch(term: string, retmax: number): Promise<string[]> {
-    const body = await getJson<{ esearchresult?: { idlist?: string[] } }>(`${BASE}/esearch.fcgi?${qs({ ...common, db: "pubmed", term, retmax, sort: "relevance" })}`);
+  async function esearch(term: string, retmax: number, sort: "relevance" | "pub_date" = "relevance"): Promise<string[]> {
+    const body = await getJson<{ esearchresult?: { idlist?: string[] } }>(`${BASE}/esearch.fcgi?${qs({ ...common, db: "pubmed", term, retmax, sort })}`);
     return body.esearchresult?.idlist ?? [];
   }
 
@@ -50,11 +50,20 @@ export function createPubMed(deps: HttpDeps & { tool: string; email?: string; ap
     });
   }
 
+  /** Número total de resultados (esearch con rettype=count). */
+  async function count(term: string): Promise<number> {
+    const body = await getJson<{ esearchresult?: { count?: string } }>(`${BASE}/esearch.fcgi?${qs({ ...common, db: "pubmed", term, rettype: "count" })}`);
+    const n = Number(body.esearchresult?.count);
+    if (!Number.isFinite(n)) throw new Error("PubMed count missing");
+    return n;
+  }
+
   return {
     source: "PUBMED" as const,
+    count,
     async search(q: LiteratureQuery): Promise<LiteratureRecord[]> {
       const term = q.systematicReviewsOnly ? `(${q.text}) AND systematic[sb]` : q.text;
-      return esummary(await esearch(term, q.limit ?? 10));
+      return esummary(await esearch(term, q.limit ?? 10, q.sort));
     },
     async getByPmid(pmid: string): Promise<LiteratureRecord | null> {
       return (await esummary([pmid]))[0] ?? null;
