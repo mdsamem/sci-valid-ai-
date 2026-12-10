@@ -86,3 +86,12 @@ describe("proveedor Anthropic", () => {
     expect(normalizeEnums(["low"], { type: "array", items: { type: "string", enum: ["LOW"] } })).toEqual(["LOW"]);
   });
 });
+
+describe("tolerancia de longitud en las salidas de IA", () => {
+  it("un texto algo más largo que la guía se acepta; uno desbocado no", async () => {
+    const { zOptText, zText } = await import("@/server/ai/services/zod-common");
+    expect(zOptText(400).safeParse("x".repeat(900)).success).toBe(true);
+    expect(zOptText(400).safeParse("x".repeat(1201)).success).toBe(false);
+    expect(zText(200).safeParse("  ").success).toBe(false);
+  });
+});

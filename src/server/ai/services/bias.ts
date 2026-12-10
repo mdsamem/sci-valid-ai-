@@ -32,8 +32,8 @@ const zOut = z.object({
   core: z
     .array(z.object({ domain: z.enum(CORE_BIAS_DOMAINS), ...zJudged }))
     .refine((xs) => CORE_BIAS_DOMAINS.every((d) => xs.filter((x) => x.domain === d).length === 1), "must contain each core domain exactly once"),
-  studySpecific: z.array(z.object({ label: zText(80), ...zJudged })).max(3),
-  findings: z.array(zFinding).max(5),
+  studySpecific: z.array(z.object({ label: zText(80), ...zJudged })).max(5),
+  findings: z.array(zFinding).max(8),
 });
 
 const INSTRUCTIONS = `${BASE_RULES}

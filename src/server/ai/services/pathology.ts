@@ -3,6 +3,7 @@ import type { SpecialtyModule, SpecialtyReview } from "@/specialties/types";
 import { BASE_RULES } from "../context";
 import { arr, enumOf, nullable, obj, str } from "../schema";
 import { runStructured, type ServiceContext } from "./run";
+import { zOptText } from "./zod-common";
 
 // PathologyService: rellena los campos del módulo de Anatomía Patológica
 // (y de cualquier especialidad futura) a partir de su propia definición.
@@ -15,7 +16,7 @@ export async function reviewSpecialty(ctx: ServiceContext, module: SpecialtyModu
     fields: arr(
       obj({
         key: enumOf(keys),
-        reported: nullable(str("What the paper reports for this item, briefly and faithfully; null if not reported")),
+        reported: nullable(str("What the paper reports for this item, briefly and faithfully (one or two sentences, under 300 characters); null if not reported")),
         assessment: enumOf(ASSESSMENTS, "ADEQUATE reported adequately, PARTIAL incompletely, NOT_REPORTED missing, NOT_APPLICABLE not relevant to this study"),
         note: nullable(str("Optional short comment")),
       }),
@@ -24,7 +25,7 @@ export async function reviewSpecialty(ctx: ServiceContext, module: SpecialtyModu
   });
   const zOut = z.object({
     fields: z
-      .array(z.object({ key: z.enum(keys as [string, ...string[]]), reported: z.string().max(400).nullable(), assessment: z.enum(ASSESSMENTS), note: z.string().max(300).nullable() }))
+      .array(z.object({ key: z.enum(keys as [string, ...string[]]), reported: zOptText(400), assessment: z.enum(ASSESSMENTS), note: zOptText(300) }))
       .refine((xs) => keys.every((k) => xs.filter((x) => x.key === k).length === 1), "must contain each key exactly once"),
   });
   const instructions = `${BASE_RULES}

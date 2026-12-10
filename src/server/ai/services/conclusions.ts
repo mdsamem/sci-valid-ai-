@@ -3,7 +3,7 @@ import type { ClaimView, FindingView, TrustView } from "@/types/view";
 import { BASE_RULES } from "../context";
 import { arr, enumOf, finding, nullable, obj, str } from "../schema";
 import { runStructured, toFindings, type ServiceContext } from "./run";
-import { zFinding, zText } from "./zod-common";
+import { zFinding, zText, zOptText } from "./zod-common";
 
 // ConclusionsService: Claims vs Evidence y "Can I trust this paper?".
 
@@ -31,20 +31,20 @@ const zOut = z.object({
     .array(
       z.object({
         claim: zText(400),
-        claimQuote: z.string().max(400).nullable(),
-        evidence: z.string().max(600).nullable(),
+        claimQuote: zOptText(400),
+        evidence: zOptText(600),
         assessment: z.enum(["SUPPORTED", "PARTIALLY_SUPPORTED", "NOT_SUPPORTED", "NOT_ASSESSABLE"]),
         rationale: zText(600),
       }),
     )
     .min(1)
-    .max(8),
+    .max(12),
   conclusionsJustified: z.enum(["YES", "PARTIALLY", "NO", "NOT_ASSESSABLE"]),
   conclusionsNote: zText(400),
   mainStrength: zText(300),
   mainLimitation: zText(300),
   mainBiasRisk: zText(300),
-  findings: z.array(zFinding).max(5),
+  findings: z.array(zFinding).max(8),
 });
 
 const INSTRUCTIONS = `${BASE_RULES}

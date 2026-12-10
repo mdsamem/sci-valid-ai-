@@ -5,7 +5,7 @@ import type { FindingView, StatItemView } from "@/types/view";
 import { BASE_RULES } from "../context";
 import { arr, enumOf, finding, nullable, obj, score, str } from "../schema";
 import { runStructured, toFindings, type ServiceContext } from "./run";
-import { zFinding, zScore, zText, zTraffic } from "./zod-common";
+import { zFinding, zScore, zText, zTraffic, zOptText } from "./zod-common";
 
 // StatisticalAuditService: los 10 elementos de la auditoría estadística.
 
@@ -25,9 +25,9 @@ const schema = obj({
 const zOut = z.object({
   statisticsScore: zScore,
   items: z
-    .array(z.object({ key: z.enum(STATISTICAL_ITEM_KEYS), reported: z.string().max(400).nullable(), assessment: zTraffic, explanation: zText(600) }))
+    .array(z.object({ key: z.enum(STATISTICAL_ITEM_KEYS), reported: zOptText(400), assessment: zTraffic, explanation: zText(600) }))
     .refine((xs) => STATISTICAL_ITEM_KEYS.every((k) => xs.filter((x) => x.key === k).length === 1), "must contain each of the 10 keys exactly once"),
-  findings: z.array(zFinding).max(6),
+  findings: z.array(zFinding).max(10),
 });
 
 const INSTRUCTIONS = `${BASE_RULES}

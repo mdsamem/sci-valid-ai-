@@ -20,7 +20,7 @@ const zOut = z.object({
   internalValidityScore: zScore,
   externalValidityScore: zScore,
   rationale: zText(1200),
-  findings: z.array(zFinding).max(10),
+  findings: z.array(zFinding).max(15),
 });
 
 const INSTRUCTIONS = `${BASE_RULES}
