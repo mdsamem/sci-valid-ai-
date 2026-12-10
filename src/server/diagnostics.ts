@@ -81,6 +81,21 @@ export async function runDiagnostics() {
     });
   }
 
+  // Forma de la clave, sin revelarla: prefijo público, longitud y señales de copia truncada.
+  if (envOk) {
+    const shape = (v: string | undefined) =>
+      v
+        ? {
+            prefix: v.slice(0, 10),
+            length: v.length,
+            looksTruncated: /\.\.\.|…|\*{3,}/.test(v),
+            hasSpaces: /\s/.test(v),
+          }
+        : null;
+    const env = getEnv();
+    report.keyShape = { anthropic: shape(env.ANTHROPIC_API_KEY), openai: shape(env.OPENAI_API_KEY) };
+  }
+
   // Verifica la clave de IA con la lista de modelos (gratuita, no genera texto).
   if (envOk && getEnv().LLM_PROVIDER !== "mock") {
     report.aiKey = await check(async () => {
