@@ -49,6 +49,18 @@ export async function runDiagnostics() {
     return "connected, tables present";
   });
 
+  // Mismo camino que el registro y el inicio de sesión (INSERT … ON CONFLICT).
+  report.rateLimit = await check(async () => {
+    const { getDeps } = await import("@/server/container");
+    const d = getDeps();
+    const key = `health:${Date.now()}`;
+    const first = await d.repos.rateLimits.increment(key, 60_000, new Date());
+    const second = await d.repos.rateLimits.increment(key, 60_000, new Date());
+    await d.repos.rateLimits.delete(key);
+    if (first.count !== 1 || second.count !== 2) throw new Error(`unexpected counts ${first.count}, ${second.count}`);
+    return "ok";
+  });
+
   if (envOk && getEnv().STORAGE_DRIVER === "blobs") {
     report.blobs = await check(async () => {
       const { createBlobsStorage } = await import("@/server/storage/blobs");
