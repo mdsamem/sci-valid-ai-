@@ -9,6 +9,7 @@
 import { getDeps } from "@/server/container";
 import { createBackgroundHandler } from "@/server/jobs/background";
 import { THESIS_JOB_PREFIX } from "@/server/thesis/run";
+import { DRAFT_JOB_PREFIX } from "@/server/thesis/draft";
 
 export default createBackgroundHandler(() => {
   const d = getDeps();
@@ -19,9 +20,15 @@ export default createBackgroundHandler(() => {
     claim: (id, until, now) =>
       id.startsWith(THESIS_JOB_PREFIX)
         ? d.repos.theses.systemClaim(id.slice(THESIS_JOB_PREFIX.length), until, now)
-        : d.repos.analyses.systemClaim(id, until, now),
+        : id.startsWith(DRAFT_JOB_PREFIX)
+          ? d.repos.thesisDrafts.systemClaim(id.slice(DRAFT_JOB_PREFIX.length), until, now)
+          : d.repos.analyses.systemClaim(id, until, now),
     release: (id) =>
-      id.startsWith(THESIS_JOB_PREFIX) ? d.repos.theses.systemRelease(id.slice(THESIS_JOB_PREFIX.length)) : d.repos.analyses.systemRelease(id),
+      id.startsWith(THESIS_JOB_PREFIX)
+        ? d.repos.theses.systemRelease(id.slice(THESIS_JOB_PREFIX.length))
+        : id.startsWith(DRAFT_JOB_PREFIX)
+          ? d.repos.thesisDrafts.systemRelease(id.slice(DRAFT_JOB_PREFIX.length))
+          : d.repos.analyses.systemRelease(id),
     run: d.runPipeline,
     log: d.log,
   };

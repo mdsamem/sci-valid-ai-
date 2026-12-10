@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ThesisProgress } from "@/components/thesis/ThesisProgress";
 import { ThesisReport } from "@/components/thesis/ThesisReport";
+import { NewThesisButton } from "@/components/thesis-writer/NewThesisButton";
 import { ButtonLink } from "@/components/ui";
 import { requireUser } from "@/server/auth/current-user";
 import { getDeps } from "@/server/container";
@@ -22,7 +23,12 @@ export default async function ThesisPage({ params }: { params: Promise<{ id: str
         eyebrow="Evaluación de tema de tesis"
         title={thesis.title}
         description={thesis.protocolFileName ? `Protocolo evaluado: ${thesis.protocolFileName}` : "Evaluado a partir del formulario."}
-        actions={<ButtonLink href="/thesis" variant="secondary"><ArrowLeft className="size-4" aria-hidden /> Mis temas</ButtonLink>}
+        actions={
+          <div className="flex flex-wrap items-start gap-2">
+            {thesis.status === "COMPLETED" && <NewThesisButton evaluationId={thesis.id} label="Redactar tesis con este tema" />}
+            <ButtonLink href="/thesis" variant="secondary"><ArrowLeft className="size-4" aria-hidden /> Mis temas</ButtonLink>
+          </div>
+        }
       />
       {thesis.status === "COMPLETED" && thesis.result ? (
         <ThesisReport thesis={thesis} result={thesis.result} />

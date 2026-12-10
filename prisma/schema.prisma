@@ -163,6 +163,8 @@ model User {
   papers   Paper[]
   analyses Analysis[]
   theses   ThesisEvaluation[]
+  thesisProjects ThesisProject[]
+  thesisDrafts   ThesisDraft[]
 
   @@map("users")
 }
@@ -520,4 +522,48 @@ model ThesisEvaluation {
 
   @@index([userId, createdAt])
   @@map("thesis_evaluations")
+}
+
+// Redactor de tesis (TesisLab Pro integrado). El documento completo (datos,
+// secciones, textos, referencias) se guarda como JSON con control de versión.
+model ThesisProject {
+  id           String   @id @default(cuid())
+  userId       String
+  /// Evaluación de tema de la que nació (opcional).
+  evaluationId String?
+  title        String
+  data         Json
+  version      Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drafts ThesisDraft[]
+
+  @@index([userId, updatedAt])
+  @@map("thesis_projects")
+}
+
+// Borradores de sección generados con IA (en segundo plano).
+model ThesisDraft {
+  id           String    @id @default(cuid())
+  projectId    String
+  userId       String
+  sectionId    String
+  /// longitud, tono y puntos clave pedidos
+  options      Json
+  /// QUEUED | PROCESSING | COMPLETED | FAILED
+  status       String    @default("QUEUED")
+  text         String?   @db.Text
+  notes        Json?
+  errorMessage String?
+  leaseUntil   DateTime?
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+
+  project ThesisProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("thesis_drafts")
 }

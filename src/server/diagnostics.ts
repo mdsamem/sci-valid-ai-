@@ -44,7 +44,7 @@ export async function runDiagnostics() {
     await prisma.$queryRaw`SELECT 1`;
     const rows = await prisma.$queryRaw<{ t: string; exists: boolean }[]>`
       SELECT t, to_regclass('public.' || t) IS NOT NULL AS exists
-      FROM unnest(ARRAY['users','sessions','analyses','rate_limit_buckets','thesis_evaluations']) AS t`;
+      FROM unnest(ARRAY['users','sessions','analyses','rate_limit_buckets','thesis_evaluations','thesis_projects','thesis_drafts']) AS t`;
     const missing = rows.filter((r) => !r.exists).map((r) => r.t);
     if (missing.length) throw new Error(`connected, but tables are missing: ${missing.join(", ")} (migrations not applied)`);
     return "connected, tables present";

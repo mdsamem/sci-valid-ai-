@@ -15,12 +15,13 @@ export interface ServiceContext {
  */
 export async function runStructured<T>(
   ctx: Pick<ServiceContext, "llm">,
-  req: { purpose: string; instructions: string; input: string; schema: Record<string, unknown>; schemaName: string; zod: z.ZodType<T> },
+  req: { purpose: string; instructions: string; input: string; schema: Record<string, unknown>; schemaName: string; zod: z.ZodType<T>; maxOutputTokens?: number },
 ): Promise<T> {
   let hint = "";
   let lastIssues = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await ctx.llm.complete({ ...req, input: req.input + hint });
+    const { zod: _z, ...llmReq } = req;
+    const res = await ctx.llm.complete({ ...llmReq, input: req.input + hint });
     const parsed = req.zod.safeParse(res.output);
     if (parsed.success) return parsed.data;
     lastIssues = parsed.error.issues

@@ -35,3 +35,21 @@ La tabla `thesis_evaluations` se crea con la migración `netlify/database/migrat
 - Errores sin IA o con la clave rechazada.
 - La API: propiedad, validación en español y reintento.
 - La función de fondo con trabajos `thesis:`.
+
+## Redactor de tesis (TesisLab Pro integrado)
+
+TesisLab Pro era una página HTML suelta que guardaba todo en el navegador (localStorage) y pedía la clave de IA en el propio navegador. Ahora vive dentro de SCI·VALID en `/thesis/write/<id>`:
+
+| TesisLab original | En SCI·VALID |
+|---|---|
+| Datos en localStorage | Tabla `thesis_projects` en la cuenta del usuario, con control de versión (409 si se edita en dos pestañas) y guardado automático |
+| Clave de IA en el navegador | Borradores por `POST /api/thesis-projects/:id/drafts` → cola `draft:<id>` → función de fondo con `ANTHROPIC_API_KEY` del servidor |
+| Plantillas IMRyD, SERVQUAL, cualitativa, educación, caso, en blanco | Las mismas + **Tesis médica (protocolo clínico)** y **Anatomía Patológica** |
+| Referencias a mano | A mano o **importadas por DOI/PMID** (Crossref/PubMed/Europe PMC vía `/api/lookup`); Vancouver por omisión |
+| Exportar HTML con extensión .doc | `.docx` real (Arial 12, 1.5, portada con logo opcional de Anatomía Patológica · HGL, una sección por página, referencias numeradas) |
+
+**Desde un tema evaluado:** el botón “Redactar tesis con este tema” crea la tesis con la pregunta PICO en el planteamiento, el objetivo, el diseño sugerido en material y métodos, y las referencias **reales** que encontró la búsqueda en PubMed.
+
+**Integridad:** el prompt de redacción prohíbe inventar autores, cifras o referencias. Solo cita las referencias de la lista; lo que falte lo marca como `[CITAR: …]` o `[DATO: …]` para que el residente lo complete. El borrador nunca reemplaza el texto sin que el usuario lo decida (insertar al final o reemplazar).
+
+Migración: `netlify/database/migrations/20261210170000_thesis_writer.sql` (se aplica sola al desplegar).

@@ -1,5 +1,6 @@
 import "server-only";
 import type { ThesisRecord, ThesisResult, ThesisStatus, ThesisVerdict } from "@/types/thesis";
+import type { ThesisProjectData } from "@/lib/thesis-writer";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { RELEVANCE_DIMENSIONS, STAT_LABEL } from "@/lib/format";
 import type { SpecialtyReview } from "@/specialties/types";
@@ -7,12 +8,14 @@ import type { ConfidenceLevel, DimensionScores, StatisticalItemKey, StudyDesign 
 import type { AnalysisSummary, ReferenceView, TrustView } from "@/types/view";
 import { libraryOrderBy, libraryWhere } from "./library-where";
 import type { DesignClassification, ExtractionSummary } from "@/types/extraction";
-import { EMPTY_EVALUATION, type AnalysisRecord, type PaperWithFile, type Repositories, type StepRecord, type StoredEvaluation } from "./types";
+import { EMPTY_EVALUATION, type AnalysisRecord, type DraftOptions, type DraftStatus, type PaperWithFile, type Repositories, type StepRecord, type StoredEvaluation, type ThesisDraftRecord, type ThesisProjectRecord } from "./types";
 
 // Implementación PostgreSQL. Cada consulta de usuario filtra por userId.
 
 type AnalysisRow = Prisma.AnalysisGetPayload<object>;
 type ThesisRow = Prisma.ThesisEvaluationGetPayload<object>;
+type ProjectRow = Prisma.ThesisProjectGetPayload<object>;
+type DraftRow = Prisma.ThesisDraftGetPayload<object>;
 type LitSource = Prisma.LiteratureCacheCreateInput["source"];
 type PaperRow = Prisma.PaperGetPayload<{ include: { file: true; specialty: { select: { slug: true } } } }>;
 
@@ -174,7 +177,95 @@ export function createPrismaRepositories(db: PrismaClient): Repositories {
     modelProvider: r.modelProvider, modelName: r.modelName, createdAt: r.createdAt, completedAt: r.completedAt,
   });
 
+  const toProject = (r: ProjectRow): ThesisProjectRecord => ({
+    id: r.id, userId: r.userId, title: r.title, evaluationId: r.evaluationId, data: r.data as unknown as ThesisProjectData,
+    version: r.version, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  });
+  const toDraft = (r: DraftRow): ThesisDraftRecord => ({
+    id: r.id, projectId: r.projectId, userId: r.userId, sectionId: r.sectionId, options: r.options as unknown as DraftOptions,
+    status: r.status as DraftStatus, text: r.text, notes: (r.notes as unknown as string[] | null) ?? null, errorMessage: r.errorMessage,
+    createdAt: r.createdAt, completedAt: r.completedAt,
+  });
+
   return {
+    thesisProjects: {
+      async create(userId, input) {
+        const r = await db.thesisProject.create({
+          data: { userId, title: input.title, evaluationId: input.evaluationId, data: input.data as unknown as Prisma.InputJsonValue },
+          select: { id: true },
+        });
+        return { id: r.id };
+      },
+      async listForUser(userId) {
+        const rows = await db.thesisProject.findMany({
+          where: { userId },
+          orderBy: { updatedAt: "desc" },
+          select: { id: true, title: true, updatedAt: true, evaluationId: true, data: true },
+        });
+        return rows.map((r) => ({ ...r, data: r.data as unknown as ThesisProjectData }));
+      },
+      async findForUser(id, userId) {
+        const r = await db.thesisProject.findFirst({ where: { id, userId } });
+        return r ? toProject(r) : null;
+      },
+      async save(id, userId, input) {
+        // UPDATE condicionado a la versión: evita pisar cambios de otra pestaña.
+        const r = await db.thesisProject.updateMany({
+          where: { id, userId, version: input.version },
+          data: { title: input.title, data: input.data as unknown as Prisma.InputJsonValue, version: { increment: 1 } },
+        });
+        if (r.count === 1) return { version: input.version + 1 };
+        const exists = await db.thesisProject.findFirst({ where: { id, userId }, select: { id: true } });
+        return exists ? "conflict" : null;
+      },
+      async delete(id, userId) {
+        const r = await db.thesisProject.deleteMany({ where: { id, userId } });
+        return r.count === 1;
+      },
+      async systemGet(id) {
+        const r = await db.thesisProject.findUnique({ where: { id } });
+        return r ? toProject(r) : null;
+      },
+    },
+    thesisDrafts: {
+      async create(input) {
+        const r = await db.thesisDraft.create({
+          data: { projectId: input.projectId, userId: input.userId, sectionId: input.sectionId, options: input.options as unknown as Prisma.InputJsonValue },
+          select: { id: true },
+        });
+        return { id: r.id };
+      },
+      async findForUser(id, userId) {
+        const r = await db.thesisDraft.findFirst({ where: { id, userId } });
+        return r ? toDraft(r) : null;
+      },
+      async systemGet(id) {
+        const r = await db.thesisDraft.findUnique({ where: { id } });
+        return r ? toDraft(r) : null;
+      },
+      async systemSetStatus(id, status, extra) {
+        await db.thesisDraft.update({
+          where: { id },
+          data: {
+            status,
+            ...(extra && "errorMessage" in extra ? { errorMessage: extra.errorMessage ?? null } : {}),
+            ...(extra?.text !== undefined ? { text: extra.text } : {}),
+            ...(extra?.notes !== undefined ? { notes: extra.notes as unknown as Prisma.InputJsonValue } : {}),
+            ...(extra?.completedAt ? { completedAt: extra.completedAt } : {}),
+          },
+        });
+      },
+      async systemClaim(id, until, now) {
+        const r = await db.thesisDraft.updateMany({
+          where: { id, status: { not: "COMPLETED" }, OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
+          data: { leaseUntil: until },
+        });
+        return r.count === 1;
+      },
+      async systemRelease(id) {
+        await db.thesisDraft.updateMany({ where: { id }, data: { leaseUntil: null } });
+      },
+    },
     theses: {
       async create(userId, i, meta) {
         const r = await db.thesisEvaluation.create({

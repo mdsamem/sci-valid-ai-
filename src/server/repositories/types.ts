@@ -218,6 +218,36 @@ export interface ThesisRepository {
   systemRelease(id: string): Promise<void>;
 }
 
+import type { ThesisProjectData } from "@/lib/thesis-writer";
+
+export interface ThesisProjectSummary { id: string; title: string; updatedAt: Date; evaluationId: string | null; data: ThesisProjectData }
+export interface ThesisProjectRecord extends ThesisProjectSummary { userId: string; version: number; createdAt: Date }
+export type DraftStatus = "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED";
+export interface DraftOptions { length: "breve" | "media" | "extensa"; tone: "formal" | "tecnico" | "descriptivo"; points: string }
+export interface ThesisDraftRecord {
+  id: string; projectId: string; userId: string; sectionId: string; options: DraftOptions; status: DraftStatus;
+  text: string | null; notes: string[] | null; errorMessage: string | null; createdAt: Date; completedAt: Date | null;
+}
+
+export interface ThesisProjectRepository {
+  create(userId: string, input: { title: string; data: ThesisProjectData; evaluationId: string | null }): Promise<{ id: string }>;
+  listForUser(userId: string): Promise<ThesisProjectSummary[]>;
+  findForUser(id: string, userId: string): Promise<ThesisProjectRecord | null>;
+  /** Guardado con control de versión: si la versión no coincide, devuelve "conflict". */
+  save(id: string, userId: string, input: { title: string; data: ThesisProjectData; version: number }): Promise<{ version: number } | "conflict" | null>;
+  delete(id: string, userId: string): Promise<boolean>;
+  systemGet(id: string): Promise<ThesisProjectRecord | null>;
+}
+
+export interface ThesisDraftRepository {
+  create(input: { projectId: string; userId: string; sectionId: string; options: DraftOptions }): Promise<{ id: string }>;
+  findForUser(id: string, userId: string): Promise<ThesisDraftRecord | null>;
+  systemGet(id: string): Promise<ThesisDraftRecord | null>;
+  systemSetStatus(id: string, status: DraftStatus, extra?: { errorMessage?: string | null; text?: string; notes?: string[]; completedAt?: Date }): Promise<void>;
+  systemClaim(id: string, until: Date, now: Date): Promise<boolean>;
+  systemRelease(id: string): Promise<void>;
+}
+
 export interface Repositories {
   users: UserRepository;
   sessions: SessionRepository;
@@ -226,4 +256,6 @@ export interface Repositories {
   /** Contadores de rate limit compartidos entre instancias (serverless). */
   rateLimits: RateLimitStore;
   theses: ThesisRepository;
+  thesisProjects: ThesisProjectRepository;
+  thesisDrafts: ThesisDraftRepository;
 }

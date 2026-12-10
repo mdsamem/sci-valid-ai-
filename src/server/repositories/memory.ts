@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { filterLibrary } from "@/lib/library";
 import { createMemoryRateLimitStore } from "@/server/auth/rate-limit";
 import type { ThesisRecord } from "@/types/thesis";
+import type { ThesisDraftRecord, ThesisProjectRecord } from "./types";
 import { getSpecialty } from "@/specialties/registry";
 import type { DimensionScores, StudyDesign } from "@/types/analysis";
 import type { AnalysisSummary } from "@/types/view";
@@ -43,8 +44,89 @@ export function createMemoryRepositories(): Repositories {
     return clone(rest);
   };
 
+  const projects = new Map<string, ThesisProjectRecord>();
+  const drafts = new Map<string, ThesisDraftRecord & { leaseUntil?: number }>();
+  const pickDraft = (d: ThesisDraftRecord & { leaseUntil?: number }): ThesisDraftRecord => {
+    const { leaseUntil: _l, ...rest } = d;
+    return clone(rest);
+  };
+
   return {
     rateLimits: createMemoryRateLimitStore(),
+    thesisProjects: {
+      async create(userId, input) {
+        const id = randomUUID();
+        const now = new Date();
+        projects.set(id, { id, userId, title: input.title, data: clone(input.data), evaluationId: input.evaluationId, version: 1, createdAt: now, updatedAt: now });
+        return { id };
+      },
+      async listForUser(userId) {
+        return [...projects.values()]
+          .filter((p) => p.userId === userId)
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .map((p) => ({ id: p.id, title: p.title, updatedAt: p.updatedAt, evaluationId: p.evaluationId, data: clone(p.data) }));
+      },
+      async findForUser(id, userId) {
+        const p = projects.get(id);
+        return p && p.userId === userId ? clone(p) : null;
+      },
+      async save(id, userId, input) {
+        const p = projects.get(id);
+        if (!p || p.userId !== userId) return null;
+        if (p.version !== input.version) return "conflict";
+        p.title = input.title;
+        p.data = clone(input.data);
+        p.version += 1;
+        p.updatedAt = new Date();
+        return { version: p.version };
+      },
+      async delete(id, userId) {
+        const p = projects.get(id);
+        if (!p || p.userId !== userId) return false;
+        projects.delete(id);
+        for (const [k, d] of drafts) if (d.projectId === id) drafts.delete(k);
+        return true;
+      },
+      async systemGet(id) {
+        const p = projects.get(id);
+        return p ? clone(p) : null;
+      },
+    },
+    thesisDrafts: {
+      async create(input) {
+        const id = randomUUID();
+        drafts.set(id, { id, ...clone(input), status: "QUEUED", text: null, notes: null, errorMessage: null, createdAt: new Date(), completedAt: null });
+        return { id };
+      },
+      async findForUser(id, userId) {
+        const d = drafts.get(id);
+        return d && d.userId === userId ? pickDraft(d) : null;
+      },
+      async systemGet(id) {
+        const d = drafts.get(id);
+        return d ? pickDraft(d) : null;
+      },
+      async systemSetStatus(id, status, extra) {
+        const d = drafts.get(id);
+        if (!d) return;
+        d.status = status;
+        if (extra && "errorMessage" in extra) d.errorMessage = extra.errorMessage ?? null;
+        if (extra?.text !== undefined) d.text = extra.text;
+        if (extra?.notes !== undefined) d.notes = [...extra.notes];
+        if (extra?.completedAt) d.completedAt = extra.completedAt;
+      },
+      async systemClaim(id, until, now) {
+        const d = drafts.get(id);
+        if (!d || d.status === "COMPLETED") return false;
+        if ((d.leaseUntil ?? 0) > now.getTime()) return false;
+        d.leaseUntil = until.getTime();
+        return true;
+      },
+      async systemRelease(id) {
+        const d = drafts.get(id);
+        if (d) d.leaseUntil = undefined;
+      },
+    },
     theses: {
       async create(userId, input, meta) {
         const id = randomUUID();
