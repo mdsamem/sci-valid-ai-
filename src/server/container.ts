@@ -76,7 +76,7 @@ export function getDeps(): AppDeps {
     log,
     jobs:
       env.JOB_RUNNER === "netlify"
-        ? createNetlifyJobRunner({ functionUrl: jobFunctionUrl(env), secret: jobSecret, log })
+        ? createNetlifyJobRunner({ functionUrl: (origin) => jobFunctionUrl(env, origin), secret: jobSecret, log })
         : createInlineJobRunner(runPipeline, log),
     limiters: {
       login: limiter("login", 5, 15 * MIN),

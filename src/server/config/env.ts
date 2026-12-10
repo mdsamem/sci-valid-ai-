@@ -114,5 +114,5 @@ export function llmIsReal(env: ServerEnv): boolean {
   return false;
 }
 
-export const jobFunctionUrl = (env: ServerEnv) =>
-  env.JOB_FUNCTION_URL ?? `${env.APP_URL.replace(/\/$/, "")}/.netlify/functions/run-analysis-background`;
+export const jobFunctionUrl = (env: ServerEnv, origin?: string) =>
+  env.JOB_FUNCTION_URL ?? `${(origin ?? env.APP_URL).replace(/\/$/, "")}/.netlify/functions/run-analysis-background`;

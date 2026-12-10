@@ -165,6 +165,8 @@ describe("runner de Netlify", () => {
     expect(() => getEnv({ JOB_RUNNER: "netlify" })).toThrow(/JOB_SECRET/);
     expect(() => getEnv({ UPLOAD_MODE: "direct" })).toThrow(/STORAGE_DRIVER=s3/);
     expect(jobFunctionUrl(getEnv({ APP_URL: "https://a.netlify.app/" }))).toBe("https://a.netlify.app/.netlify/functions/run-analysis-background");
+    // Cada deploy (preview, agente) llama a su propia función.
+    expect(jobFunctionUrl(getEnv({ APP_URL: "https://a.netlify.app" }), "https://agent-123--a.netlify.app")).toBe("https://agent-123--a.netlify.app/.netlify/functions/run-analysis-background");
   });
 });
 
@@ -354,6 +356,8 @@ describe("subida por partes (Netlify Blobs)", () => {
 
   it("un PDF de varias partes se reúne, se valida y crea el análisis; incoming/ queda vacío", async () => {
     const { d, storage, queued } = makeDeps();
+    const origins: (string | undefined)[] = [];
+    d.jobs = { enqueue: (id, ctx) => void (queued.push(id), origins.push(ctx?.origin)) };
     const cookie = await signUp(d);
     const bytes = bigPdf();
     const s = await upload(d, cookie, bytes);
@@ -361,6 +365,7 @@ describe("subida por partes (Netlify Blobs)", () => {
     const done = await completeChunkedHandler(d)(req("POST", "/api/uploads/complete", JSON.stringify({ uploadId: s.uploadId, fileName: "p.pdf" }), cookie));
     expect(done.status).toBe(202);
     expect(queued).toHaveLength(1);
+    expect(origins).toEqual([APP]);
     const user = await d.repos.users.findByEmail("ana@example.org");
     expect(await storage.list!(`incoming/${user!.id}/`)).toEqual([]);
   });

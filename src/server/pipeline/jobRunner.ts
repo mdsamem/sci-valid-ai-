@@ -9,8 +9,12 @@
 import { signJobToken } from "@/server/jobs/token";
 
 export interface JobRunner {
-  /** Encola el análisis. Se espera (await) antes de responder al usuario. */
-  enqueue(analysisId: string): void | Promise<void>;
+  /**
+   * Encola el análisis. Se espera (await) antes de responder al usuario.
+   * `origin` es la URL pública por la que entró la petición: en Netlify cada
+   * deploy (producción, preview, agente) tiene la suya y su propia función.
+   */
+  enqueue(analysisId: string, ctx?: { origin?: string }): void | Promise<void>;
 }
 
 export function createInlineJobRunner(run: (analysisId: string) => Promise<void>, log: (msg: string, err?: unknown) => void = console.error): JobRunner {
@@ -30,7 +34,8 @@ export function createInlineJobRunner(run: (analysisId: string) => Promise<void>
 }
 
 export function createNetlifyJobRunner(cfg: {
-  functionUrl: string;
+  /** URL fija, o construida a partir del origen de la petición. */
+  functionUrl: string | ((origin?: string) => string);
   /** Secreto fijo o función que lo obtiene (p. ej. de Netlify Blobs). */
   secret: string | (() => Promise<string>);
   fetch?: typeof fetch;
@@ -40,12 +45,13 @@ export function createNetlifyJobRunner(cfg: {
   const doFetch = cfg.fetch ?? fetch;
   const now = cfg.now ?? Date.now;
   return {
-    async enqueue(analysisId) {
+    async enqueue(analysisId, ctx) {
+      const url = typeof cfg.functionUrl === "string" ? cfg.functionUrl : cfg.functionUrl(ctx?.origin);
       const ts = Math.floor(now() / 1000);
       const secret = typeof cfg.secret === "string" ? cfg.secret : await cfg.secret();
       // Una background function responde 202 en cuanto acepta la invocación,
       // así que esperar a esta llamada no retrasa la respuesta al usuario.
-      const res = await doFetch(cfg.functionUrl, {
+      const res = await doFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sci-job": `${ts}.${signJobToken(secret, analysisId, ts)}` },
         body: JSON.stringify({ analysisId }),

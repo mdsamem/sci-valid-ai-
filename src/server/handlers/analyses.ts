@@ -48,7 +48,7 @@ export const uploadHandler = (d: AppDeps) => async (req: Request) => {
   const sig = checkPdfSignature(bytes.subarray(0, 1024));
   if (!sig.ok) return apiError(400, sig.message, "invalid_pdf");
 
-  const out = await ingestPdf(d, userId, bytes, file.name);
+  const out = await ingestPdf(d, userId, bytes, file.name, new URL(req.url).origin);
   return withCookie(out, auth.setCookie);
 };
 
@@ -57,7 +57,7 @@ export const uploadHandler = (d: AppDeps) => async (req: Request) => {
  * deduplicación, guardado con nombre propio, alta del análisis y encolado.
  * `bytes` ya pasó los límites de tamaño y la firma %PDF.
  */
-export async function ingestPdf(d: AppDeps, userId: string, bytes: Uint8Array, originalName: string): Promise<Response> {
+export async function ingestPdf(d: AppDeps, userId: string, bytes: Uint8Array, originalName: string, origin?: string): Promise<Response> {
   const inspection = await d.inspectPdf(bytes, { maxPages: d.env.MAX_PDF_PAGES });
   if (!inspection.ok) return apiError(400, inspection.message, "invalid_pdf");
 
@@ -96,7 +96,7 @@ export async function ingestPdf(d: AppDeps, userId: string, bytes: Uint8Array, o
     throw e;
   }
 
-  await d.jobs.enqueue(created.analysisId);
+  await d.jobs.enqueue(created.analysisId, { origin });
   return json<UploadResponse>({ analysisId: created.analysisId, mode: d.llmConnected ? "REAL" : "DEMO" }, { status: 202 });
 }
 

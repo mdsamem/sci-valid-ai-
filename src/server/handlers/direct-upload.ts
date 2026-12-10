@@ -89,7 +89,7 @@ export const completeHandler = (d: AppDeps) => async (req: Request) => {
     const sig = checkPdfSignature(bytes.subarray(0, 1024));
     if (!sig.ok) return apiError(400, sig.message, "invalid_pdf");
 
-    return withCookie(await ingestPdf(d, userId, bytes, parsed.data.fileName), g.auth.setCookie);
+    return withCookie(await ingestPdf(d, userId, bytes, parsed.data.fileName, new URL(req.url).origin), g.auth.setCookie);
   } finally {
     // ingestPdf guarda su propia copia con nombre definitivo; incoming/ siempre se limpia.
     await d.storage.delete(key).catch((e) => d.log?.(`could not delete ${key}`, e));
@@ -214,7 +214,7 @@ export const completeChunkedHandler = (d: AppDeps) => async (req: Request) => {
     if (offset !== m.size) return apiError(400, "The upload is incomplete. Please try again.", "validation");
     const sig = checkPdfSignature(bytes.subarray(0, 1024));
     if (!sig.ok) return apiError(400, sig.message, "invalid_pdf");
-    return withCookie(await ingestPdf(d, userId, bytes, fileName), g.auth.setCookie);
+    return withCookie(await ingestPdf(d, userId, bytes, fileName, new URL(req.url).origin), g.auth.setCookie);
   } finally {
     await deletePrefix(d, userId, uploadId, m.parts);
   }
