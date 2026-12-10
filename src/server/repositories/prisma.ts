@@ -202,7 +202,7 @@ export function createPrismaRepositories(db: PrismaClient): Repositories {
     users: {
       findByEmail: (email) => db.user.findUnique({ where: { email } }),
       findById: (id) => db.user.findUnique({ where: { id } }),
-      create: (input) => db.user.create({ data: input }),
+      create: ({ name, email, institution, passwordHash }) => db.user.create({ data: { name, email, institution, passwordHash } }),
     },
     sessions: {
       create: (input) => db.session.create({ data: input }),
@@ -325,7 +325,16 @@ export function createPrismaRepositories(db: PrismaClient): Repositories {
           });
           await tx.paper.update({
             where: { id: a.paperId },
-            data: { ...input.paper, metadataProvenance: input.summary.verifiedBy?.length ? "EXTERNAL_API" : "PDF_TEXT" },
+            data: {
+              title: input.paper.title,
+              authors: input.paper.authors,
+              journal: input.paper.journal,
+              year: input.paper.year,
+              doi: input.paper.doi,
+              pmid: input.paper.pmid,
+              abstract: input.paper.abstract,
+              metadataProvenance: input.summary.verifiedBy?.length ? "EXTERNAL_API" : "PDF_TEXT",
+            },
           });
           await tx.paperFile.update({ where: { paperId: a.paperId }, data: { extractedText: input.extractedText } });
         });

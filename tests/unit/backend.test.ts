@@ -93,6 +93,16 @@ describe("contraseñas y sesiones", () => {
 });
 
 describe("API de autenticación", () => {
+  it("el registro entrega al repositorio solo los campos de la tabla (nunca la contraseña en claro)", async () => {
+    const d = makeDeps();
+    const seen: Record<string, unknown>[] = [];
+    const users = d.repos.users;
+    d.repos = { ...d.repos, users: { ...users, create: (input) => (seen.push({ ...input }), users.create(input)) } };
+    await signUp(d);
+    expect(Object.keys(seen[0]!).sort()).toEqual(["email", "institution", "name", "passwordHash"]);
+    expect(JSON.stringify(seen[0]).includes("patologia2026")).toBe(false);
+  });
+
   it("registro → cookie httpOnly; email duplicado → 409; origen ajeno → 403", async () => {
     const d = makeDeps();
     const res = await registerHandler(d)(post("/api/register", { name: "Dra. Ana Ruiz", email: "Ana@Example.org", password: "patologia2026" }));

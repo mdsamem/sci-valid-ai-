@@ -46,7 +46,13 @@ export const registerHandler = (d: AppDeps) => async (req: Request) => {
   }
   let user;
   try {
-    user = await d.repos.users.create({ ...input, passwordHash: await hashPassword(input.password) });
+    // Campos explícitos: la contraseña en claro nunca debe llegar al repositorio.
+    user = await d.repos.users.create({
+      name: input.name,
+      email: input.email,
+      institution: input.institution,
+      passwordHash: await hashPassword(input.password),
+    });
   } catch (e) {
     // Carrera entre dos registros simultáneos con el mismo email (índice único).
     if ((e as { code?: string }).code === "P2002") return apiError(409, "An account with this email already exists. Sign in instead.", "conflict");

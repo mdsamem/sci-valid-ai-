@@ -57,7 +57,8 @@ export function createMemoryRepositories(): Repositories {
       },
       async create(input) {
         if ([...users.values()].some((u) => u.email === input.email)) throw Object.assign(new Error("unique"), { code: "P2002" });
-        const u: UserRecord = { id: randomUUID(), role: "USER", createdAt: new Date(), ...input };
+        const { name, email, institution, passwordHash } = input;
+        const u: UserRecord = { id: randomUUID(), role: "USER", createdAt: new Date(), name, email, institution, passwordHash };
         users.set(u.id, u);
         return clone(u);
       },
